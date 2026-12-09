@@ -144,7 +144,7 @@ void main() {
           '<u:GetVolumeResponse xmlns:u="$_rcsNs"><CurrentVolume>7</CurrentVolume></u:GetVolumeResponse>',
         ),
       );
-      await device.renderingControl!.getVolume();
+      await device.renderingControl!.getVolumeOrNull();
       expect(seen.single.path, '/abs/RenderingControl/control');
     });
   });
@@ -157,7 +157,7 @@ void main() {
           '<u:GetVolumeResponse xmlns:u="$_rcsNs"><CurrentVolume>42</CurrentVolume></u:GetVolumeResponse>',
         ),
       );
-      expect(await device.renderingControl!.getVolume(), 42);
+      expect(await device.renderingControl!.getVolumeOrNull(), 42);
     });
 
     test('accepts deprecated boolean spellings from UPnP 1.0 devices', () async {
@@ -168,7 +168,11 @@ void main() {
             '<u:GetMuteResponse xmlns:u="$_rcsNs"><CurrentMute>$raw</CurrentMute></u:GetMuteResponse>',
           ),
         );
-        expect(await device.renderingControl!.getMute(), isTrue, reason: raw);
+        expect(
+          await device.renderingControl!.getMuteOrNull(),
+          isTrue,
+          reason: raw,
+        );
       }
       reply(
         200,
@@ -176,7 +180,7 @@ void main() {
           '<u:GetMuteResponse xmlns:u="$_rcsNs"><CurrentMute>0</CurrentMute></u:GetMuteResponse>',
         ),
       );
-      expect(await device.renderingControl!.getMute(), isFalse);
+      expect(await device.renderingControl!.getMuteOrNull(), isFalse);
     });
 
     // AVTransport:1 §2.2.26 writes its own examples as "Play, Stop" - a space
@@ -270,7 +274,7 @@ void main() {
       // This used to yield {} and, through getVolume(), a silent -1.
       reply(200, soapFaultXml);
       await expectLater(
-        device.renderingControl!.getVolume(),
+        device.renderingControl!.getVolumeOrNull(),
         throwsA(
           isA<UPnPException>().having((e) => e.errorCode, 'errorCode', 701),
         ),
@@ -292,7 +296,7 @@ void main() {
             '<CurrentVolume>42</CurrentVolume></u:GetVolumeResponse>',
           ),
         );
-        expect(await device.renderingControl!.getVolume(), 42);
+        expect(await device.renderingControl!.getVolumeOrNull(), 42);
       },
     );
 
@@ -304,7 +308,7 @@ void main() {
         ),
       );
       await expectLater(
-        device.renderingControl!.getVolume(),
+        device.renderingControl!.getVolumeOrNull(),
         throwsA(
           isA<Exception>().having(
             (e) => e.toString(),
@@ -370,6 +374,119 @@ void main() {
     test('rejects a 200 response that is not a SOAP envelope', () async {
       reply(200, '<NotAnEnvelope/>');
       await expectLater(device.avTransport!.play(), throwsA(isA<Exception>()));
+    });
+  });
+
+  // RenderingControl:1 types Volume as a ui2 (§2.2.16) and Mute as a boolean
+  // (§2.2.15), and UDA 1.1 §3.2.2 obliges a device to send every out argument.
+  // A device that does not used to get a made-up -1 or false in reply.
+  group('RenderingControl readings', () {
+    void replyVolume(String arguments) => reply(
+      200,
+      soapResponse(
+        '<u:GetVolumeResponse xmlns:u="$_rcsNs">$arguments'
+        '</u:GetVolumeResponse>',
+      ),
+    );
+
+    void replyMute(String arguments) => reply(
+      200,
+      soapResponse(
+        '<u:GetMuteResponse xmlns:u="$_rcsNs">$arguments</u:GetMuteResponse>',
+      ),
+    );
+
+    test('getVolumeOrNull reads either end of the ui2 range', () async {
+      for (final raw in ['0', '65535']) {
+        replyVolume('<CurrentVolume>$raw</CurrentVolume>');
+        expect(
+          await device.renderingControl!.getVolumeOrNull(),
+          int.parse(raw),
+        );
+      }
+    });
+
+    test('getVolumeOrNull is null when CurrentVolume is not a ui2', () async {
+      for (final raw in ['', 'loud', '4.0', '-1', '65536']) {
+        replyVolume('<CurrentVolume>$raw</CurrentVolume>');
+        expect(
+          await device.renderingControl!.getVolumeOrNull(),
+          isNull,
+          reason: '"$raw"',
+        );
+      }
+    });
+
+    test('getVolumeOrNull is null when CurrentVolume is missing', () async {
+      replyVolume('');
+      expect(await device.renderingControl!.getVolumeOrNull(), isNull);
+    });
+
+    test('getMuteOrNull tells false from unreadable', () async {
+      for (final raw in ['0', 'false', 'no']) {
+        replyMute('<CurrentMute>$raw</CurrentMute>');
+        expect(
+          await device.renderingControl!.getMuteOrNull(),
+          isFalse,
+          reason: raw,
+        );
+      }
+      for (final raw in ['', 'maybe', '2']) {
+        replyMute('<CurrentMute>$raw</CurrentMute>');
+        expect(
+          await device.renderingControl!.getMuteOrNull(),
+          isNull,
+          reason: '"$raw"',
+        );
+      }
+    });
+
+    test('getMuteOrNull is null when CurrentMute is missing', () async {
+      replyMute('');
+      expect(await device.renderingControl!.getMuteOrNull(), isNull);
+    });
+
+    group('deprecated getVolume', () {
+      test('still returns a readable volume', () async {
+        replyVolume('<CurrentVolume>42</CurrentVolume>');
+        // ignore: deprecated_member_use_from_same_package
+        expect(await device.renderingControl!.getVolume(), 42);
+      });
+
+      test('throws where it used to return -1', () async {
+        for (final arguments in ['', '<CurrentVolume>loud</CurrentVolume>']) {
+          replyVolume(arguments);
+          await expectLater(
+            // ignore: deprecated_member_use_from_same_package
+            device.renderingControl!.getVolume(),
+            throwsFormatException,
+            reason: '"$arguments"',
+          );
+        }
+      });
+    });
+
+    group('deprecated getMute', () {
+      test('still returns a readable value', () async {
+        replyMute('<CurrentMute>1</CurrentMute>');
+        // ignore: deprecated_member_use_from_same_package
+        expect(await device.renderingControl!.getMute(), isTrue);
+        replyMute('<CurrentMute>0</CurrentMute>');
+        // ignore: deprecated_member_use_from_same_package
+        expect(await device.renderingControl!.getMute(), isFalse);
+      });
+
+      test('throws where it used to read garbage as false', () async {
+        for (final arguments in ['', '<CurrentMute>maybe</CurrentMute>']) {
+          replyMute(arguments);
+          await expectLater(
+            // ignore: deprecated_member_use_from_same_package
+            device.renderingControl!.getMute(),
+            throwsFormatException,
+            reason: '"$arguments"',
+          );
+        }
+      });
     });
   });
 

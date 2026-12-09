@@ -54,7 +54,8 @@ Future<void> main(List<String> args) async {
   final volume = renderer.renderingControl;
   if (volume != null) {
     print(
-      'Volume: ${await volume.getVolume()}, muted: ${await volume.getMute()}',
+      'Volume: ${await volume.getVolumeOrNull()}, '
+      'muted: ${await volume.getMuteOrNull()}',
     );
   }
 

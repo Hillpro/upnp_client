@@ -58,6 +58,47 @@ void main() {
     });
   });
 
+  group('tryParseUpnpBool', () {
+    // UDA 1.1 §2.5 defines six spellings and no others.
+    test('reads the six spellings the spec defines', () {
+      for (final raw in ['1', 'true', 'yes', 'TRUE', 'Yes']) {
+        expect(tryParseUpnpBool(raw), isTrue, reason: raw);
+      }
+      for (final raw in ['0', 'false', 'no', 'FALSE', 'No']) {
+        expect(tryParseUpnpBool(raw), isFalse, reason: raw);
+      }
+    });
+
+    test('is null where parseUpnpBool would answer false', () {
+      for (final raw in [null, '', 'maybe', '2', ' 1']) {
+        expect(tryParseUpnpBool(raw), isNull, reason: '$raw');
+        expect(parseUpnpBool(raw), isFalse, reason: '$raw');
+      }
+    });
+  });
+
+  group('parseUpnpUi2', () {
+    test('reads the whole unsigned two-byte range', () {
+      expect(parseUpnpUi2('0'), 0);
+      expect(parseUpnpUi2('42'), 42);
+      expect(parseUpnpUi2('65535'), 65535);
+    });
+
+    // UDA 1.1 §2.5: "Unsigned 2 Byte int. Same format as int without leading
+    // sign." A value outside it is not a ui2, even though it is a number.
+    test('is null outside the range of the type', () {
+      expect(parseUpnpUi2('-1'), isNull);
+      expect(parseUpnpUi2('65536'), isNull);
+    });
+
+    test('is null for a missing or non-integer value', () {
+      expect(parseUpnpUi2(null), isNull);
+      expect(parseUpnpUi2(''), isNull);
+      expect(parseUpnpUi2('4.0'), isNull);
+      expect(parseUpnpUi2('loud'), isNull);
+    });
+  });
+
   group('parseUpnpTime', () {
     test('parses HH:MM:SS', () {
       expect(

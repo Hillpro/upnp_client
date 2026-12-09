@@ -11,8 +11,27 @@ import 'dart:typed_data';
 /// §2.5, §3.2 and §4.3, UDA 2.0 §2.3 and §2.5 - and neither the `boolean`
 /// data type nor the `sendEvents` attribute is ever noted as an exception, so
 /// 'YES' means what 'yes' means.
-bool parseUpnpBool(String? value) =>
-    const {'1', 'true', 'yes'}.contains(value?.toLowerCase());
+///
+/// Anything that is not a boolean, null included, reads as false;
+/// [tryParseUpnpBool] tells the two apart.
+bool parseUpnpBool(String? value) => tryParseUpnpBool(value) ?? false;
+
+/// Parses a UPnP boolean string as [parseUpnpBool] does, or returns null when
+/// [value] is not one of the six spellings UDA 1.1 §2.5 defines.
+bool? tryParseUpnpBool(String? value) => switch (value?.toLowerCase()) {
+  '1' || 'true' || 'yes' => true,
+  '0' || 'false' || 'no' => false,
+  _ => null,
+};
+
+/// Parses a `ui2`, which UDA 1.1 §2.5 defines as an unsigned two-byte integer.
+///
+/// Returns null when the value is absent, not an integer, or outside 0 to
+/// 65535 - a negative number is not a `ui2`, whatever the device meant by it.
+int? parseUpnpUi2(String? value) {
+  final number = int.tryParse(value ?? '');
+  return number != null && number >= 0 && number <= 0xFFFF ? number : null;
+}
 
 /// Parses a `ui4` count of seconds into a [Duration].
 ///
