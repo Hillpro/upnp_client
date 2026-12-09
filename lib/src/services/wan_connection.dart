@@ -7,6 +7,7 @@
 library;
 
 export 'wan_connection/connection_status_info.dart';
+export 'wan_connection/connection_type_info.dart';
 export 'wan_connection/nat_rsip_status.dart';
 export 'wan_connection/port_mapping.dart';
 export 'wan_connection/port_mapping_protocol.dart';

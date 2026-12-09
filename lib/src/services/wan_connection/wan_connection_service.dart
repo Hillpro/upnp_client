@@ -1,4 +1,5 @@
 import 'package:upnp_client/src/services/wan_connection/connection_status_info.dart';
+import 'package:upnp_client/src/services/wan_connection/connection_type_info.dart';
 import 'package:upnp_client/src/services/wan_connection/nat_rsip_status.dart';
 import 'package:upnp_client/src/services/wan_connection/port_mapping.dart';
 import 'package:upnp_client/src/services/wan_connection/port_mapping_protocol.dart';
@@ -39,6 +40,23 @@ abstract class WanConnectionService extends Service {
   Future<String?> getExternalIpAddress() async {
     final args = await invokeAction('GetExternalIPAddress', {});
     return args['NewExternalIPAddress'];
+  }
+
+  /// The connection type in effect and the types the gateway could take
+  /// (§2.4.2).
+  ///
+  /// The possible types are trimmed: §2.2.2 defines a comma-separated string
+  /// with no whitespace rule, and no type either service lists carries any.
+  Future<ConnectionTypeInfo> getConnectionTypeInfo() async {
+    final args = await invokeAction('GetConnectionTypeInfo', {});
+    return ConnectionTypeInfo(
+      connectionType: args['NewConnectionType'],
+      possibleConnectionTypes: (args['NewPossibleConnectionTypes'] ?? '')
+          .split(',')
+          .map((type) => type.trim())
+          .where((type) => type.isNotEmpty)
+          .toList(),
+    );
   }
 
   /// The connection's status, last error and uptime (§2.4.9).

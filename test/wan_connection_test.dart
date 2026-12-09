@@ -607,6 +607,94 @@ void main() {
     });
   });
 
+  group('getConnectionTypeInfo', () {
+    String typeInfoResponse({
+      String serviceType = _igdNs,
+      String arguments =
+          '<NewConnectionType>IP_Routed</NewConnectionType>'
+          '<NewPossibleConnectionTypes>IP_Routed,IP_Bridged'
+          '</NewPossibleConnectionTypes>',
+    }) => soapResponse(
+      '<u:GetConnectionTypeInfoResponse xmlns:u="$serviceType">'
+      '$arguments'
+      '</u:GetConnectionTypeInfoResponse>',
+    );
+
+    test('reads the type in effect and splits the possible ones', () async {
+      reply(200, typeInfoResponse());
+      final info = await connection().getConnectionTypeInfo();
+      expect(info.connectionType, 'IP_Routed');
+      expect(info.possibleConnectionTypes, ['IP_Routed', 'IP_Bridged']);
+    });
+
+    test('names the action and sends no arguments', () async {
+      // WANIPConnection:1 Table 5 declares two out arguments and no in ones.
+      reply(200, typeInfoResponse());
+      await connection().getConnectionTypeInfo();
+      expect(sentAction(0).name.local, 'GetConnectionTypeInfo');
+      expect(sentAction(0).childElements, isEmpty);
+      expect(soapActions.single, '"$_igdNs#GetConnectionTypeInfo"');
+    });
+
+    test('trims the possible types', () async {
+      // §2.2.2 says "comma-separated" and no more, so a gateway may pad.
+      reply(
+        200,
+        typeInfoResponse(
+          arguments:
+              '<NewConnectionType>IP_Bridged</NewConnectionType>'
+              '<NewPossibleConnectionTypes> IP_Routed, IP_Bridged ,'
+              '</NewPossibleConnectionTypes>',
+        ),
+      );
+      final info = await connection().getConnectionTypeInfo();
+      expect(info.possibleConnectionTypes, ['IP_Routed', 'IP_Bridged']);
+      expect(info.possibleConnectionTypes, contains(info.connectionType));
+    });
+
+    test(
+      'passes a PPP connection type through as the gateway spelled it',
+      () async {
+        // WANPPPConnection:1 Table 1.1 lists types WANIPConnection does not
+        // have, which is why the values are strings rather than an enum.
+        const pppNs = 'urn:schemas-upnp-org:service:WANPPPConnection:1';
+        gateway = parseGateway(gatewayWith(pppNs));
+        reply(
+          200,
+          typeInfoResponse(
+            serviceType: pppNs,
+            arguments:
+                '<NewConnectionType>DHCP_Spoofed</NewConnectionType>'
+                '<NewPossibleConnectionTypes>IP_Routed,DHCP_Spoofed'
+                '</NewPossibleConnectionTypes>',
+          ),
+        );
+        final info = await connection().getConnectionTypeInfo();
+        expect(info.connectionType, 'DHCP_Spoofed');
+        expect(info.possibleConnectionTypes, ['IP_Routed', 'DHCP_Spoofed']);
+        expect(soapActions.single, '"$pppNs#GetConnectionTypeInfo"');
+      },
+    );
+
+    test('reads absent arguments as null and empty', () async {
+      reply(200, typeInfoResponse(arguments: ''));
+      final info = await connection().getConnectionTypeInfo();
+      expect(info.connectionType, isNull);
+      expect(info.possibleConnectionTypes, isEmpty);
+    });
+
+    test('propagates a fault', () async {
+      // §2.4.2.4 lists 402 and 501 for this action.
+      reply(500, soapFault(501));
+      await expectLater(
+        connection().getConnectionTypeInfo(),
+        throwsA(
+          isA<UPnPException>().having((e) => e.errorCode, 'errorCode', 501),
+        ),
+      );
+    });
+  });
+
   test('PortMapping.toString names the type and fields', () async {
     replyByIndex((_) => entry());
     final mapping = await connection().getGenericPortMappingEntry(0);
