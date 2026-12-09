@@ -99,6 +99,14 @@ void main() {
       expect(d.modelUrl, isNull);
     });
 
+    // UDA 1.1 §2.3 - RECOMMENDED, the last element of <device>, after the
+    // embedded <deviceList>. It belongs to the device that declares it.
+    test('parses presentationURL on the device that declares it', () {
+      final device = parseDevice();
+      expect(device.description!.presentationUrl, '/presentation.html');
+      expect(device.devices.single.description!.presentationUrl, isNull);
+    });
+
     test('strips the uuid: prefix from the UDN', () {
       expect(
         parseDevice().description!.uuid,

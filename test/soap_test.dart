@@ -121,6 +121,17 @@ void main() {
       expect(action.getElement('CurrentURIMetaData')!.innerText, '<didl/>');
     });
 
+    test(
+      'opens the body with the declaration the §3.2.1 template has',
+      () async {
+        await device.avTransport!.setAVTransportURI('http://host/a.mp3');
+        expect(
+          seen.single.body,
+          startsWith('<?xml version="1.0"?><s:Envelope'),
+        );
+      },
+    );
+
     test('sets SOAPACTION and the SOAP content type', () async {
       await device.avTransport!.setAVTransportURI('http://host/a.mp3');
       expect(

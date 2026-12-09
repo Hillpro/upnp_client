@@ -70,6 +70,7 @@ const deviceDescriptionXml = '''
         </serviceList>
       </device>
     </deviceList>
+    <presentationURL>/presentation.html</presentationURL>
   </device>
 </root>
 ''';
@@ -130,7 +131,8 @@ const igdDescriptionXml = '''
 </root>
 ''';
 
-/// An SCPD with one action and two state variables.
+/// An SCPD with one action and two state variables, one bounded by a range
+/// and the other by a list.
 const scpdXml = '''
 <?xml version="1.0"?>
 <scpd xmlns="urn:schemas-upnp-org:service-1-0">
@@ -147,6 +149,7 @@ const scpdXml = '''
         <argument>
           <name>CurrentVolume</name>
           <direction>out</direction>
+          <retval/>
           <relatedStateVariable>Volume</relatedStateVariable>
         </argument>
       </argumentList>
@@ -156,6 +159,12 @@ const scpdXml = '''
     <stateVariable sendEvents="yes">
       <name>Volume</name>
       <dataType>ui2</dataType>
+      <defaultValue>20</defaultValue>
+      <allowedValueRange>
+        <minimum>0</minimum>
+        <maximum>60</maximum>
+        <step>1</step>
+      </allowedValueRange>
     </stateVariable>
     <stateVariable sendEvents="no">
       <name>PlayMode</name>

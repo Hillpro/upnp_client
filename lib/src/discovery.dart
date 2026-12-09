@@ -4,7 +4,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:upnp_client/src/device.dart';
-import 'package:upnp_client/src/utils/user_agent.dart';
+import 'package:upnp_client/src/utils/m_search.dart';
 import 'package:xml/xml.dart';
 
 const _descriptionTimeout = Duration(seconds: 30);
@@ -13,10 +13,10 @@ const _descriptionTimeout = Duration(seconds: 30);
 ///
 /// You can start the discoverer in either IPv4 or IPv6, or both.
 class DeviceDiscoverer {
-  final _sockets = <RawDatagramSocket>[];
+  final _sockets = <_SearchSocket>[];
   final _devices = StreamController<Device>.broadcast();
   final _errors = StreamController<Never>.broadcast();
-  static const _supportedAddressTypes = [
+  static const _defaultAddressTypes = [
     InternetAddressType.IPv4,
     InternetAddressType.IPv6,
   ];
@@ -36,19 +36,29 @@ class DeviceDiscoverer {
   /// Starts a socket to listen to UPnP devices responses on a given [port]
   /// Listen for all given [InternetAddressType]
   /// By default, a socket will be created for every supported types.
-  /// Currently, IP version 4 (IPv4), IP version 6 (IPv6) are supported.
+  /// Currently, IP version 4 (IPv4), IP version 6 (IPv6) are supported, and
+  /// any other type is skipped.
   Future<void> start({
     int port = 0,
     int multicastHops = 2,
-    List<InternetAddressType> addressTypes = _supportedAddressTypes,
+    List<InternetAddressType> addressTypes = _defaultAddressTypes,
   }) async {
     for (var addressType in addressTypes) {
-      if (_supportedAddressTypes.contains(addressType)) {
-        await _createSocket(
-          _getBroadcastAddress(addressType),
-          port,
-          multicastHops,
-        );
+      switch (addressType) {
+        case InternetAddressType.IPv4:
+          await _createSocket(
+            InternetAddress.anyIPv4,
+            _ipv4Targets,
+            port,
+            multicastHops,
+          );
+        case InternetAddressType.IPv6:
+          await _createSocket(
+            InternetAddress.anyIPv6,
+            _ipv6Targets,
+            port,
+            multicastHops,
+          );
       }
     }
   }
@@ -57,8 +67,8 @@ class DeviceDiscoverer {
   ///
   /// Closes all udp sockets.
   void stop() {
-    for (var socket in _sockets) {
-      socket.close();
+    for (var searchSocket in _sockets) {
+      searchSocket.socket.close();
     }
     _sockets.clear();
   }
@@ -91,15 +101,16 @@ class DeviceDiscoverer {
   }
 
   Future<void> _createSocket(
-    InternetAddress address, [
-    int port = 0,
-    int multicastHops = 2,
-  ]) async {
-    final socket = await RawDatagramSocket.bind(address, port);
+    InternetAddress bindAddress,
+    List<_MulticastTarget> targets,
+    int port,
+    int multicastHops,
+  ) async {
+    final socket = await RawDatagramSocket.bind(bindAddress, port);
 
     // UDA 1.1 §1.3.2: TTL SHOULD default to 2 and SHOULD be configurable.
     socket.multicastHops = multicastHops;
-    _sockets.add(socket);
+    _sockets.add((socket: socket, targets: targets));
 
     socket.listen((event) {
       if (event == RawSocketEvent.read) {
@@ -200,23 +211,14 @@ class DeviceDiscoverer {
     }
   }
 
-  Future<void> _search([String searchTarget = 'upnp:rootdevice']) async {
+  Future<void> _search(String searchTarget, int mx) async {
     final random = Random();
 
-    for (var socket in _sockets) {
-      final targets = _getMulticastTargets(socket.address.type);
-
+    for (var (:socket, :targets) in _sockets) {
       for (var target in targets) {
-        // UDA 1.1 §1.3.2 - Search request with M-SEARCH
-        final buff = StringBuffer()
-          ..writeln('M-SEARCH * HTTP/1.1')
-          ..writeln('HOST: ${target.host}')
-          ..writeln('MAN: "ssdp:discover"')
-          ..writeln('MX: 3')
-          ..writeln('ST: $searchTarget')
-          ..writeln('USER-AGENT: $userAgent\n');
-
-        final data = utf8.encode(buff.toString().replaceAll('\n', '\r\n'));
+        final data = utf8.encode(
+          mSearchRequest(host: target.host, searchTarget: searchTarget, mx: mx),
+        );
 
         // UDA 1.1 §1.3.2: retransmit 3x with a random delay to avoid flooding.
         for (var i = 0; i < 3; i++) {
@@ -234,6 +236,10 @@ class DeviceDiscoverer {
 
   /// Search for UPnP devices matching [searchTarget]
   /// for a given [timeout] time, then returns the list.
+  ///
+  /// The search's `MX` asks devices to answer within [timeout] less a second
+  /// kept for fetching their descriptions, in whole seconds from one to
+  /// three; see UDA 1.1 §1.3.2.
   Future<List<Device>> getDevices({
     Duration timeout = const Duration(seconds: 5),
     String? searchTarget,
@@ -242,48 +248,33 @@ class DeviceDiscoverer {
 
     var sub = _devices.stream.listen(devices.add);
 
-    await _search(searchTarget ?? 'upnp:rootdevice');
+    await _search(searchTarget ?? 'upnp:rootdevice', mxFor(timeout));
     await Future.delayed(timeout);
     await sub.cancel();
 
     return devices.toList();
   }
 
-  InternetAddress _getBroadcastAddress(InternetAddressType addressType) {
-    switch (addressType) {
-      case InternetAddressType.IPv4:
-        return InternetAddress.anyIPv4;
-      case InternetAddressType.IPv6:
-        return InternetAddress.anyIPv6;
-      default:
-        throw ArgumentError("Internet Address Type not valid");
-    }
-  }
+  /// The multicast targets of an IPv4 search, per UPnP Device Architecture
+  /// 2.0 (section A.4.5): the single group 239.255.255.250:1900.
+  static final _ipv4Targets = <_MulticastTarget>[
+    (address: InternetAddress('239.255.255.250'), host: '239.255.255.250:1900'),
+  ];
 
-  /// Returns the multicast targets for a given address type.
-  ///
-  /// Per UPnP Device Architecture 2.0 (section A.4.5):
-  /// - IPv4: single target 239.255.255.250:1900
-  /// - IPv6: Link-Local scope FF02::C (mandatory) and
-  ///   Site-Local scope FF05::C (for discovery across subnets)
-  List<_MulticastTarget> _getMulticastTargets(InternetAddressType addressType) {
-    switch (addressType) {
-      case InternetAddressType.IPv4:
-        return [
-          (
-            address: InternetAddress('239.255.255.250'),
-            host: '239.255.255.250:1900',
-          ),
-        ];
-      case InternetAddressType.IPv6:
-        return [
-          (address: InternetAddress('FF02::C'), host: '[FF02::C]:1900'),
-          (address: InternetAddress('FF05::C'), host: '[FF05::C]:1900'),
-        ];
-      default:
-        throw ArgumentError("Internet Address Type not valid");
-    }
-  }
+  /// The multicast targets of an IPv6 search, per the same section:
+  /// Link-Local scope FF02::C (mandatory) and Site-Local scope FF05::C (for
+  /// discovery across subnets).
+  static final _ipv6Targets = <_MulticastTarget>[
+    (address: InternetAddress('FF02::C'), host: '[FF02::C]:1900'),
+    (address: InternetAddress('FF05::C'), host: '[FF05::C]:1900'),
+  ];
 }
 
 typedef _MulticastTarget = ({InternetAddress address, String host});
+
+/// A bound socket and the multicast targets its searches go to, kept
+/// together so a search never has to work them out from the socket.
+typedef _SearchSocket = ({
+  RawDatagramSocket socket,
+  List<_MulticastTarget> targets,
+});

@@ -137,6 +137,9 @@ class Service {
     }
 
     final XmlBuilder builder = XmlBuilder();
+    // UDA 1.1 §3.2.1: the request MUST follow the template, which opens with
+    // `<?xml version="1.0"?>`.
+    builder.declaration();
     builder.element(
       'Envelope',
       // ignore: deprecated_member_use
@@ -334,11 +337,29 @@ class StateVariable {
   /// "yes", so a variable that omits it is evented.
   bool sendEventsAttribute = true;
 
+  /// Whether events for this state variable are multicast as well as unicast
+  ///
+  /// UDA 1.1 §2.5 - the `multicast` attribute is OPTIONAL and defaults to
+  /// "no". UDA 1.0 has no such attribute, so a 1.0 device never sets it.
+  bool multicastAttribute = false;
+
   /// The data type of this state variable
   DataType? dataType;
 
+  /// The expected initial value of this state variable, as the device wrote it
+  ///
+  /// Parsed from `<defaultValue>`, which UDA 1.1 §2.5 RECOMMENDS.
+  String? defaultValue;
+
   /// The list of allowed values of this state variable
   List<String> allowedValues = [];
+
+  /// The bounds of this numeric state variable, or null when it declares none
+  ///
+  /// UDA 1.1 §2.5 allows at most one of `<allowedValueList>` and
+  /// `<allowedValueRange>`. Both are read as sent, so a device that breaks
+  /// the rule fills both this and [allowedValues].
+  AllowedValueRange? allowedValueRange;
 
   StateVariable.fromXml(this.xml) {
     if (xml.name.toString() != 'stateVariable') {
@@ -354,10 +375,15 @@ class StateVariable {
     sendEventsAttribute = parseUpnpBool(
       xml.getAttribute('sendEvents') ?? 'yes',
     );
+    // Spelled both ways too, and the schema's default is "0".
+    multicastAttribute = parseUpnpBool(xml.getAttribute('multicast') ?? 'no');
     dataType = DataType.values.firstWhereOrNull(
       (dt) => dt.value == xml.getElement('dataType')?.innerText,
     );
+    defaultValue = xml.getElement('defaultValue')?.innerText;
     allowedValues = xml.loadList('allowedValueList', (xml) => xml.innerText);
+    final range = xml.getElement('allowedValueRange');
+    allowedValueRange = range == null ? null : AllowedValueRange.fromXml(range);
   }
 
   @override
@@ -368,7 +394,49 @@ class StateVariable {
   Map<String, dynamic> describeFields() => {
     'name': name,
     'sendEventsAttribute': sendEventsAttribute,
+    'multicastAttribute': multicastAttribute,
     'dataType': dataType,
+    'defaultValue': defaultValue,
     'allowedValues': allowedValues,
+    'allowedValueRange': allowedValueRange,
+  };
+}
+
+/// The bounds a numeric state variable's value must fall within
+///
+/// Parsed from `<allowedValueRange>`. UDA 1.1 §2.5 gives each bound in the
+/// variable's own type, and the service schema types all three as
+/// `xsd:double`, the IEEE double an `r8` is. A bound that is absent or not a
+/// number reads as null.
+///
+/// A double holds every integer only up to 2^53, and about 15 significant
+/// digits in all, so the extremes of a `ui8`, `i8` or `fixed.14.4` range are
+/// rounded: a `ui8` maximum of 18446744073709551615 reads as 2^64. The text
+/// the device sent stays in [StateVariable.xml].
+class AllowedValueRange {
+  /// The inclusive lower bound, REQUIRED by §2.5
+  final double? minimum;
+
+  /// The inclusive upper bound, REQUIRED by §2.5
+  final double? maximum;
+
+  /// The increment between allowed values, RECOMMENDED by §2.5
+  ///
+  /// When it is null, §2.5 makes the step 1 for an integer type and allows
+  /// any value within the bounds for any other.
+  final double? step;
+
+  AllowedValueRange.fromXml(XmlElement xml)
+    : minimum = parseUpnpR8(xml.getElement('minimum')?.innerText),
+      maximum = parseUpnpR8(xml.getElement('maximum')?.innerText),
+      step = parseUpnpR8(xml.getElement('step')?.innerText);
+
+  @override
+  String toString() => buildDescription(runtimeType, describeFields());
+
+  Map<String, dynamic> describeFields() => {
+    'minimum': minimum,
+    'maximum': maximum,
+    'step': step,
   };
 }

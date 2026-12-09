@@ -21,6 +21,13 @@ Universal Plug and Play (UPnP) Client Implementation. Supports IGD control as we
 browsing, and IPv6 pinholes. Services without a typed wrapper are still
 reachable through `Service.invokeAction`.
 
+Discovery only searches. It never listens for the `ssdp:alive` and
+`ssdp:byebye` announcements, so a device that joins or leaves the network
+between two searches goes unnoticed. Without eventing, the number of port
+mappings (`PortMappingNumberOfEntries`) is out of reach too, since no
+WANIPConnection action returns it: count the entries of `listPortMappings()`
+instead.
+
 ## Installation
 
 Use the package manager [pub](https://pub.dev/) to install the upnp client.

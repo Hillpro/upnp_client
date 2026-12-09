@@ -13,6 +13,17 @@ Device parseDevice() {
   );
 }
 
+/// Builds a state variable named `V` from its [attributes] and the
+/// [children] that follow `<name>`.
+StateVariable parseStateVariable({
+  String attributes = '',
+  String children = '<dataType>ui2</dataType>',
+}) => StateVariable.fromXml(
+  XmlDocument.parse(
+    '<stateVariable $attributes><name>V</name>$children</stateVariable>',
+  ).rootElement,
+);
+
 void main() {
   late Device device;
 
@@ -121,18 +132,66 @@ void main() {
       );
     });
 
+    // UDA 1.1 §2.5 - OPTIONAL, an empty element on the first out argument.
+    test('marks the argument carrying <retval/> as the return value', () {
+      final arguments = description.actions.single.arguments;
+      expect(arguments.first.isReturnValue, isFalse);
+      expect(arguments.last.isReturnValue, isTrue);
+    });
+
     test('parses state variables', () {
       expect(description.stateVariables, hasLength(2));
       final volume = description.stateVariables.first;
       expect(volume.name, 'Volume');
       expect(volume.sendEventsAttribute, isTrue);
       expect(volume.dataType, DataType.ui2);
+      expect(volume.defaultValue, '20');
       expect(volume.allowedValues, isEmpty);
+      expect(volume.allowedValueRange!.minimum, 0);
+      expect(volume.allowedValueRange!.maximum, 60);
+      expect(volume.allowedValueRange!.step, 1);
 
       final playMode = description.stateVariables.last;
       expect(playMode.sendEventsAttribute, isFalse);
       expect(playMode.dataType, DataType.string);
+      expect(playMode.defaultValue, isNull);
       expect(playMode.allowedValues, ['NORMAL', 'SHUFFLE']);
+      expect(playMode.allowedValueRange, isNull);
+    });
+  });
+
+  group('StateVariable allowedValueRange', () {
+    // The bound values themselves are parseUpnpR8's tests; the fixture covers
+    // an integer range with a step.
+    test('reads fractional bounds, and a step the device omits as null', () {
+      final range = parseStateVariable(
+        children:
+            '<dataType>r8</dataType><allowedValueRange>'
+            '<minimum>-0.5</minimum><maximum>1E2</maximum>'
+            '</allowedValueRange>',
+      ).allowedValueRange!;
+      expect(range.minimum, -0.5);
+      expect(range.maximum, 100);
+      expect(range.step, isNull, reason: '§2.5 makes step RECOMMENDED only');
+    });
+  });
+
+  group('StateVariable multicast', () {
+    // UDA 1.1 §2.5 - OPTIONAL, "Default value is "no"". Like sendEvents, the
+    // normative text spells it "yes"/"no" and the appendix B schema "1"/"0",
+    // with default "0".
+    bool multicast(String attribute) =>
+        parseStateVariable(attributes: attribute).multicastAttribute;
+
+    test('defaults to unicast only when the attribute is omitted', () {
+      expect(multicast(''), isFalse);
+    });
+
+    test('reads both spellings', () {
+      expect(multicast('multicast="yes"'), isTrue);
+      expect(multicast('multicast="1"'), isTrue);
+      expect(multicast('multicast="no"'), isFalse);
+      expect(multicast('multicast="0"'), isFalse);
     });
   });
 
@@ -141,12 +200,8 @@ void main() {
     // a variable is evented when the value is "yes" *or the attribute is
     // omitted*. The normative text uses "yes"/"no"; UDA 1.1's own appendix B
     // schema uses "1"/"0" with default "1", so devices send both spellings.
-    bool sendEvents(String attribute) => StateVariable.fromXml(
-      XmlDocument.parse(
-        '<stateVariable $attribute><name>V</name>'
-        '<dataType>ui2</dataType></stateVariable>',
-      ).rootElement,
-    ).sendEventsAttribute;
+    bool sendEvents(String attribute) =>
+        parseStateVariable(attributes: attribute).sendEventsAttribute;
 
     test('defaults to evented when the attribute is omitted', () {
       expect(sendEvents(''), isTrue);

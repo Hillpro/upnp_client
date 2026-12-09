@@ -47,6 +47,12 @@ class Argument {
   /// The direction of this argument
   Direction? direction;
 
+  /// Whether this argument is the action's return value
+  ///
+  /// Parsed from the `<retval/>` marker. UDA 1.1 §2.5 makes it OPTIONAL and
+  /// allows it on at most one argument, the first out argument.
+  bool isReturnValue = false;
+
   /// The name of the state variable related to this argument
   String? relatedStateVariable;
 
@@ -59,6 +65,7 @@ class Argument {
     direction = Direction.values.firstWhereOrNull(
       (dir) => dir.value == xml.getElement('direction')?.innerText,
     );
+    isReturnValue = xml.getElement('retval') != null;
     relatedStateVariable =
         xml.getElement('relatedStateVariable')?.innerText ?? '';
   }
@@ -71,6 +78,7 @@ class Argument {
   Map<String, dynamic> describeFields() => {
     'name': name,
     'direction': direction,
+    'isReturnValue': isReturnValue,
     'relatedStateVariable': relatedStateVariable,
   };
 }

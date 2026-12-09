@@ -199,9 +199,6 @@ class Device {
 
 /// The general information about this UPnP device
 class DeviceDescription {
-  /// The xml element the properties of this object were initialized from
-  final XmlElement _xml;
-
   /// The device type
   String? deviceType;
 
@@ -258,27 +255,35 @@ class DeviceDescription {
 
   List<Icon> icons = [];
 
+  /// The URL of this device's presentation page, a web page for viewing its
+  /// status or controlling it from a browser
+  ///
+  /// Parsed from `<presentationURL>`, which UDA 1.1 §2.3 RECOMMENDS. A
+  /// relative value resolves against [Device.urlBase], as §5 directs.
+  String? presentationUrl;
+
   /// UDA 1.1 §1.1.4 — UDN MUST begin with "uuid:", but some UDA 1.0 devices
   /// may not comply. Falls back to the raw UDN as the identifier.
   String? get uuid =>
       udn?.startsWith('uuid:') == true ? udn?.substring(5) : udn;
 
-  DeviceDescription.fromXml(this._xml) {
-    deviceType = _xml.getElement('deviceType')?.innerText;
-    friendlyName = _xml.getElement('friendlyName')?.innerText;
-    manufacturer = _xml.getElement('manufacturer')?.innerText;
-    manufacturerUrl = _xml.getElement('manufacturerURL')?.innerText;
-    modelName = _xml.getElement('modelName')?.innerText;
-    modelNumber = _xml.getElement('modelNumber')?.innerText;
-    modelDescription = _xml.getElement('modelDescription')?.innerText;
+  DeviceDescription.fromXml(XmlElement xml) {
+    deviceType = xml.getElement('deviceType')?.innerText;
+    friendlyName = xml.getElement('friendlyName')?.innerText;
+    manufacturer = xml.getElement('manufacturer')?.innerText;
+    manufacturerUrl = xml.getElement('manufacturerURL')?.innerText;
+    modelName = xml.getElement('modelName')?.innerText;
+    modelNumber = xml.getElement('modelNumber')?.innerText;
+    modelDescription = xml.getElement('modelDescription')?.innerText;
     // ignore: deprecated_member_use_from_same_package
-    modelType = _xml.getElement('modelType')?.innerText;
-    modelUrl = _xml.getElement('modelURL')?.innerText;
-    serialNumber = _xml.getElement('serialNumber')?.innerText;
-    udn = _xml.getElement('UDN')?.innerText;
-    upc = _xml.getElement('UPC')?.innerText;
+    modelType = xml.getElement('modelType')?.innerText;
+    modelUrl = xml.getElement('modelURL')?.innerText;
+    serialNumber = xml.getElement('serialNumber')?.innerText;
+    udn = xml.getElement('UDN')?.innerText;
+    upc = xml.getElement('UPC')?.innerText;
 
-    icons = _xml.loadList('iconList', (icon) => Icon.fromXml(icon));
+    icons = xml.loadList('iconList', (icon) => Icon.fromXml(icon));
+    presentationUrl = xml.getElement('presentationURL')?.innerText;
   }
 
   @override
@@ -301,9 +306,6 @@ class DeviceDescription {
 
 /// An UPnP device icon
 class Icon {
-  /// The xml element the properties of this object were initialized from
-  final XmlElement _xml;
-
   /// The mimetype of this icon, always `image/<format>` like `image/png`
   String? mimetype;
 
@@ -319,12 +321,12 @@ class Icon {
   /// The url to this icon
   String? url;
 
-  Icon.fromXml(this._xml) {
-    mimetype = _xml.getElement('mimetype')?.innerText;
-    width = int.tryParse(_xml.getElement('width')?.innerText ?? '');
-    height = int.tryParse(_xml.getElement('height')?.innerText ?? '');
-    depth = int.tryParse(_xml.getElement('depth')?.innerText ?? '');
-    url = _xml.getElement('url')?.innerText;
+  Icon.fromXml(XmlElement xml) {
+    mimetype = xml.getElement('mimetype')?.innerText;
+    width = int.tryParse(xml.getElement('width')?.innerText ?? '');
+    height = int.tryParse(xml.getElement('height')?.innerText ?? '');
+    depth = int.tryParse(xml.getElement('depth')?.innerText ?? '');
+    url = xml.getElement('url')?.innerText;
   }
 
   @override

@@ -251,11 +251,12 @@ void main() {
       expect(discoverer.stop, returnsNormally);
     });
 
-    test('rejects an unsupported address type', () {
-      expect(
-        () =>
-            DeviceDiscoverer().start(addressTypes: [InternetAddressType.unix]),
-        returnsNormally,
+    test('skips an unsupported address type', () async {
+      final skipping = DeviceDiscoverer();
+      addTearDown(skipping.dispose);
+      await expectLater(
+        skipping.start(addressTypes: [InternetAddressType.unix]),
+        completes,
         reason: 'unsupported types are skipped, not fatal',
       );
     });

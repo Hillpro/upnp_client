@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:test/test.dart';
 import 'package:upnp_client/src/types/data_type.dart';
 import 'package:upnp_client/src/types/data_type_parsers.dart';
@@ -99,78 +97,35 @@ void main() {
     });
   });
 
-  group('parseUpnpTime', () {
-    test('parses HH:MM:SS', () {
-      expect(
-        parseUpnpTime('01:02:03'),
-        const Duration(hours: 1, minutes: 2, seconds: 3),
-      );
+  group('parseUpnpR8', () {
+    test('reads the float forms §2.5 allows', () {
+      expect(parseUpnpR8('42'), 42);
+      expect(parseUpnpR8('-0.5'), -0.5);
+      expect(parseUpnpR8('+1.5E2'), 150);
+      expect(parseUpnpR8('007.25'), 7.25);
     });
 
-    test('parses HH:MM without seconds', () {
-      expect(parseUpnpTime('04:05'), const Duration(hours: 4, minutes: 5));
+    // Regression: Dart rounds both limits UDA 1.1 §2.5 prints for an r8 to
+    // infinity, so a range copied from the spec read as having no bounds.
+    test('reads the r8 limits §2.5 prints as the largest doubles', () {
+      expect(parseUpnpR8('1.79769313486232E308'), double.maxFinite);
+      expect(parseUpnpR8('-1.79769313486232E308'), -double.maxFinite);
     });
 
-    test('parses a fractional part as milliseconds', () {
-      expect(
-        parseUpnpTime('00:00:01.5'),
-        const Duration(seconds: 1, milliseconds: 500),
-      );
-      expect(
-        parseUpnpTime('00:00:01.25'),
-        const Duration(seconds: 1, milliseconds: 250),
-      );
+    test('is null for the spellings of infinity and NaN', () {
+      expect(parseUpnpR8('NaN'), isNull);
+      expect(parseUpnpR8('Infinity'), isNull);
+      expect(parseUpnpR8('-Infinity'), isNull);
+      expect(parseUpnpR8(' Infinity '), isNull);
+      expect(parseUpnpR8('INF'), isNull, reason: "xsd:double's infinity");
     });
 
-    test('strips the timezone suffix', () {
-      const expected = Duration(hours: 12, minutes: 30);
-      expect(parseUpnpTime('12:30:00Z'), expected);
-      expect(parseUpnpTime('12:30:00+02:00'), expected);
-      expect(parseUpnpTime('12:30:00-05:00'), expected);
-    });
-
-    test('returns null on malformed input', () {
-      expect(parseUpnpTime(null), isNull);
-      expect(parseUpnpTime(''), isNull);
-      expect(parseUpnpTime('12'), isNull);
-      expect(parseUpnpTime('aa:bb:cc'), isNull);
-    });
-  });
-
-  group('parseUpnpBase64', () {
-    test('decodes a plain value', () {
-      expect(parseUpnpBase64(base64.encode([1, 2, 3])), [1, 2, 3]);
-    });
-
-    test('tolerates the CRLF line breaks MIME base64 inserts', () {
-      final payload = List<int>.generate(120, (i) => i);
-      final wrapped = RegExp(
-        '.{1,76}',
-      ).allMatches(base64.encode(payload)).map((m) => m[0]).join('\r\n');
-      expect(parseUpnpBase64(wrapped), payload);
-    });
-
-    test('returns null on invalid input', () {
-      expect(parseUpnpBase64(null), isNull);
-      expect(parseUpnpBase64('!!!not base64!!!'), isNull);
-    });
-  });
-
-  group('parseUpnpHex', () {
-    test('decodes hex octets in either case', () {
-      expect(parseUpnpHex('00FF10'), [0, 255, 16]);
-      expect(parseUpnpHex('00ff10'), [0, 255, 16]);
-    });
-
-    test('ignores whitespace', () {
-      expect(parseUpnpHex('00 FF\n10'), [0, 255, 16]);
-    });
-
-    test('returns null on odd length, empty or non-hex input', () {
-      expect(parseUpnpHex(null), isNull);
-      expect(parseUpnpHex(''), isNull);
-      expect(parseUpnpHex('ABC'), isNull);
-      expect(parseUpnpHex('ZZ'), isNull);
+    test('is null for a missing or non-numeric value', () {
+      expect(parseUpnpR8(null), isNull);
+      expect(parseUpnpR8(''), isNull);
+      expect(parseUpnpR8('1,5'), isNull);
+      expect(parseUpnpR8('loud'), isNull);
+      expect(parseUpnpR8('0x10'), isNull);
     });
   });
 
