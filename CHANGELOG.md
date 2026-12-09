@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## 1.7.0
+
+- **FIX**: `RenderingControlService.getVolume()` and `getMute()` throw `FormatException` on an unreadable value, where they returned `-1` and `false`
+- **FEAT**: `getVolumeOrNull()` and `getMuteOrNull()`, null where the device's value is unreadable (RenderingControl:1 §2.4.29 and §2.4.27)
+- **DEPRECATED**: `getVolume()` and `getMute()`, in favour of the `OrNull` readers
+
+
 ## 1.6.0
 
 - **FEAT**: `WanConnectionService.getConnectionTypeInfo()`, the connection type in effect and the ones the gateway supports (WANIPConnection:1 §2.4.2)
