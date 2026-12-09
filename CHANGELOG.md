@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file.
 
+## 1.8.0
+
+- **FIX**: SOAP requests open with the `<?xml version="1.0"?>` declaration of the request template (UDA 1.1 §3.2.1)
+- **FIX**: The M-SEARCH `MX` follows the `getDevices()` timeout, less a second for the description fetch and between 1 and 3, where it was always 3 (UDA 1.1 §1.3.2)
+- **FEAT**: `DeviceDescription.presentationUrl` (UDA 1.1 §2.3)
+- **FEAT**: `Argument.isReturnValue`, from the `<retval/>` marker (UDA 1.1 §2.5)
+- **FEAT**: `StateVariable.defaultValue`, `multicastAttribute` and `allowedValueRange`, the bounds and step of a numeric variable (UDA 1.1 §2.5)
+- **INFO**: The README notes that discovery does not hear `ssdp:alive` and `ssdp:byebye`, and how to count port mappings
+
+
 ## 1.7.0
 
 - **FIX**: `RenderingControlService.getVolume()` and `getMute()` throw `FormatException` on an unreadable value, where they returned `-1` and `false`
