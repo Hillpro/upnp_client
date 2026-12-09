@@ -2,6 +2,11 @@
 
 All notable changes to this project will be documented in this file.
 
+## 1.6.0
+
+- **FEAT**: `WanConnectionService.getConnectionTypeInfo()`, the connection type in effect and the ones the gateway supports (WANIPConnection:1 §2.4.2)
+
+
 ## 1.5.0
 
 - **FIX**: A `dispose()` landing mid-fetch threw `Bad state: Cannot add new events after calling close`; the event is dropped instead
