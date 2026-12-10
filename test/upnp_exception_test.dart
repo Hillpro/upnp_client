@@ -50,37 +50,28 @@ void main() {
       expect(ex?.actionName, isNull);
     });
 
-    test('parses a UPnPError whose children carry its prefix', () {
-      // Regression: the children were looked up unqualified, so the code was
-      // lost and the fault read as no fault at all.
-      const prefixed = '''
-        <Body><Fault><detail>
-          <u:UPnPError xmlns:u="urn:schemas-upnp-org:control-1-0">
-            <u:errorCode>714</u:errorCode>
-            <u:errorDescription>NoSuchEntryInArray</u:errorDescription>
-          </u:UPnPError>
-        </detail></Fault></Body>''';
-      final ex = UPnPException.tryParseFromBody(
-        XmlDocument.parse(prefixed).rootElement,
-      );
-      expect(ex?.errorCode, 714);
-      expect(ex?.errorDescription, 'NoSuchEntryInArray');
-    });
-
-    test('parses the schema form: prefixed UPnPError, bare children', () {
-      const schemaForm = '''
-        <Body><Fault><detail>
-          <u:UPnPError xmlns:u="urn:schemas-upnp-org:control-1-0">
-            <errorCode>402</errorCode>
-            <errorDescription>Invalid Args</errorDescription>
-          </u:UPnPError>
-        </detail></Fault></Body>''';
-      final ex = UPnPException.tryParseFromBody(
-        XmlDocument.parse(schemaForm).rootElement,
-      );
-      expect(ex?.errorCode, 402);
-      expect(ex?.errorDescription, 'Invalid Args');
-    });
+    // Regression: the children were looked up unqualified, so the fully
+    // prefixed form lost its code and read as no fault at all.
+    for (final (label, child) in [
+      ('whose children carry its prefix', 'u:'),
+      ('in the schema form: prefixed UPnPError, bare children', ''),
+    ]) {
+      test('parses a UPnPError $label', () {
+        final xml =
+            '''
+          <Body><Fault><detail>
+            <u:UPnPError xmlns:u="urn:schemas-upnp-org:control-1-0">
+              <${child}errorCode>714</${child}errorCode>
+              <${child}errorDescription>NoSuchEntryInArray</${child}errorDescription>
+            </u:UPnPError>
+          </detail></Fault></Body>''';
+        final ex = UPnPException.tryParseFromBody(
+          XmlDocument.parse(xml).rootElement,
+        );
+        expect(ex?.errorCode, 714);
+        expect(ex?.errorDescription, 'NoSuchEntryInArray');
+      });
+    }
 
     test('defaults errorDescription to empty when absent', () {
       const noDescription = '''

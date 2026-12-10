@@ -4,7 +4,7 @@ extension XmlElementUtils on XmlElement {
   /// Builds a [T] from each `<itemName>` child of the `<listName>` child.
   ///
   /// UDA 1.1 §2.3: control points MUST ignore unknown elements, so only items
-  /// named [itemName] in the list's own namespace are built.
+  /// named [itemName] are built.
   List<T> loadList<T>(
     String listName,
     String itemName,
@@ -14,9 +14,7 @@ extension XmlElementUtils on XmlElement {
     if (xmlList == null) return [];
     return [
       for (final item in xmlList.childElements)
-        if (item.name.local == itemName &&
-            item.name.namespaceUri == xmlList.name.namespaceUri)
-          create(item),
+        if (item.name.local == itemName) create(item),
     ];
   }
 

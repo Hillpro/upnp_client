@@ -166,7 +166,7 @@ void main() {
         addTearDown(proxy.close);
         await HttpOverrides.runWithHttpOverrides(
           () => device.avTransport!.setAVTransportURI('http://host/a.mp3'),
-          proxy.overrides,
+          proxy,
         );
         expect(proxy.requests, 0);
         expect(seen.single.method, 'POST');
@@ -531,7 +531,7 @@ void main() {
       addTearDown(proxy.close);
       await HttpOverrides.runWithHttpOverrides(
         () => device.services.first.getDescription(),
-        proxy.overrides,
+        proxy,
       );
       expect(proxy.requests, 0);
       expect(seen.single.method, 'GET');

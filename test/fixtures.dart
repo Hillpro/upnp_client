@@ -214,20 +214,11 @@ String withVendorElements(String xml, List<String> listNames) {
   return xml;
 }
 
-/// Answers every HttpClient that takes its proxy from the environment with
-/// [port], as `HTTP_PROXY=127.0.0.1:<port>` would.
-class EnvironmentProxy extends HttpOverrides {
-  final int port;
-
-  EnvironmentProxy(this.port);
-
-  @override
-  String findProxyFromEnvironment(Uri url, Map<String, String>? environment) =>
-      'PROXY 127.0.0.1:$port';
-}
-
 /// A proxy on loopback that counts what reaches it and answers 502.
-class RecordingProxy {
+///
+/// As overrides, it is the proxy every HttpClient reading the environment
+/// is sent to, as `HTTP_PROXY=127.0.0.1:<port>` would do.
+class RecordingProxy extends HttpOverrides {
   final HttpServer _server;
   var requests = 0;
 
@@ -242,7 +233,9 @@ class RecordingProxy {
   static Future<RecordingProxy> start() async =>
       RecordingProxy._(await HttpServer.bind(InternetAddress.loopbackIPv4, 0));
 
-  HttpOverrides get overrides => EnvironmentProxy(_server.port);
+  @override
+  String findProxyFromEnvironment(Uri url, Map<String, String>? environment) =>
+      'PROXY 127.0.0.1:${_server.port}';
 
   Future<void> close() => _server.close(force: true);
 }

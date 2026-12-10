@@ -176,6 +176,19 @@ void main() {
     );
   });
 
+  test('reports a LOCATION whose port is out of range', () async {
+    // Regression: the fetch threw ArgumentError and ended the process.
+    await expectLater(
+      sendUntil(
+        searchResponse(
+          locationHeader: 'LOCATION: http://127.0.0.1:99999/d.xml',
+        ),
+        discoverer.errors.first,
+      ),
+      throwsA(isA<ArgumentError>()),
+    );
+  });
+
   test(
     'reports an error when the description redirects to a bad port',
     () async {
@@ -205,7 +218,7 @@ void main() {
           port: ssdpPort,
           addressTypes: [InternetAddressType.IPv4],
         ),
-        proxy.overrides,
+        proxy,
       );
 
       final device = await sendUntil(
@@ -256,16 +269,6 @@ void main() {
       'a LOCATION with a non-http scheme',
       () => expectIgnored(
         searchResponse(locationHeader: 'LOCATION: ftp://h/d.xml'),
-      ),
-    );
-
-    test(
-      'a LOCATION whose port is out of range',
-      // Regression: the fetch threw ArgumentError and ended the process.
-      () => expectIgnored(
-        searchResponse(
-          locationHeader: 'LOCATION: http://127.0.0.1:99999/d.xml',
-        ),
       ),
     );
 

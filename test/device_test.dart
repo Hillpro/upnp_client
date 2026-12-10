@@ -121,6 +121,17 @@ void main() {
       expect(DeviceDescription.fromXml(xml).uuid, 'no-prefix-here');
     });
 
+    test('trims a padded UDN, before and after the uuid: prefix', () {
+      // Regression: a leading space hid the prefix, so the UUID read as
+      // " uuid:abc " and did not match the same device's bare UDN.
+      for (final udn in [' uuid:abc ', '\n  uuid: abc\n', '  abc  ']) {
+        final xml = XmlDocument.parse(
+          '<device><UDN>$udn</UDN></device>',
+        ).rootElement;
+        expect(DeviceDescription.fromXml(xml).uuid, 'abc', reason: '"$udn"');
+      }
+    });
+
     test('parses icons', () {
       final icons = parseDevice().description!.icons;
       expect(icons, hasLength(1));
@@ -158,6 +169,21 @@ void main() {
       },
     );
 
+    test('builds an item that redeclares its namespace', () {
+      // Unknown elements are told apart by name alone: a service carrying its
+      // own xmlns, under a serviceList that has none, is still a service.
+      final device = Device.fromXml(
+        XmlDocument.parse(
+          '<device><serviceList>'
+          '<service xmlns="urn:schemas-upnp-org:device-1-0">'
+          '<serviceType>urn:schemas-upnp-org:service:AVTransport:1</serviceType>'
+          '</service>'
+          '</serviceList></device>',
+        ).rootElement,
+      );
+      expect(device.services, hasLength(1));
+    });
+
     test('propagates urlBase to embedded devices', () {
       final device = parseDevice();
       expect(device.urlBase, 'http://192.168.1.50:8080/base/');
@@ -182,11 +208,9 @@ void main() {
       test('treats $label URLBase as absent, as UDA 1.0 §2.1 does', () {
         // Regression: the empty string became the base, and every request
         // threw ArgumentError (No host specified in URI).
-        final root = XmlDocument.parse(deviceDescriptionXml).rootElement;
-        final device = Device.fromXml(
-          root.getElement('device')!,
-          'http://host/desc.xml',
-          urlBase,
+        final device = parseDevice(
+          url: 'http://host/desc.xml',
+          urlBase: urlBase,
         );
         expect(device.urlBase, 'http://host/desc.xml');
         expect(device.devices.single.urlBase, 'http://host/desc.xml');
@@ -409,7 +433,7 @@ void main() {
     test('an empty UDN falls back to the location url', () {
       // Regression: an empty UDN counted as an identity, so two different
       // devices compared equal and getDevices kept only one of them.
-      for (final udn in ['', 'uuid:', '  ']) {
+      for (final udn in ['', 'uuid:', '  ', ' uuid: ', '\n  uuid:\n']) {
         expect(
           udnDevice(udn, 'http://a/'),
           isNot(udnDevice(udn, 'http://b/')),
@@ -417,6 +441,13 @@ void main() {
         );
         expect(udnDevice(udn, 'http://a/'), udnDevice(udn, 'http://a/'));
       }
+    });
+
+    test('a padded UDN names the same device as a bare one', () {
+      expect(
+        udnDevice(' uuid:abc ', 'http://a/'),
+        udnDevice('uuid:abc', 'http://b/'),
+      );
     });
 
     test('devices with neither UDN nor url are never equal', () {

@@ -131,7 +131,9 @@ class DeviceDiscoverer {
           return;
         }
 
-        _addDevice(headers);
+        // Nobody awaits this future, so whatever escapes it, an Error
+        // included, would be an unhandled error that ends the isolate.
+        _addDevice(headers).catchError(_emitError);
       }
     }, onError: _emitError);
   }
@@ -148,23 +150,14 @@ class DeviceDiscoverer {
     if (separatorIndex == -1) return;
     final location = locationHeader.substring(separatorIndex + 1).trim();
 
-    final Uri locationUri;
-    try {
-      locationUri = Uri.parse(location);
-    } on FormatException catch (e, st) {
-      // A device advertising an unparseable LOCATION is worth reporting, so
-      // this stays on the errors stream rather than being dropped quietly.
-      _emitError(e, st);
-      return;
-    }
+    // An unparseable LOCATION, or one with a port HttpClient refuses, throws
+    // and is reported on errors by the caller.
+    final locationUri = Uri.parse(location);
 
     // UDA 1.1 §1.3.3: LOCATION must be a single absolute URL.
-    // Accept http and https; drop anything else (e.g. malformed or unknown
-    // schemes). Uri.parse accepts any port number, HttpClient only 1..65535.
+    // Accept http and https; drop anything else (e.g. unknown schemes).
     if (!{'http', 'https'}.contains(locationUri.scheme) ||
-        locationUri.host.isEmpty ||
-        locationUri.port < 1 ||
-        locationUri.port > 65535) {
+        locationUri.host.isEmpty) {
       return;
     }
 
@@ -178,11 +171,6 @@ class DeviceDiscoverer {
         locationUri,
         location,
       ).timeout(_descriptionTimeout);
-    } catch (e, st) {
-      // Errors too: nobody awaits this future, so whatever escapes it is an
-      // unhandled error that ends the isolate. A redirect to a bad port
-      // raises ArgumentError, a description nested too deep StackOverflowError.
-      _emitError(e, st);
     } finally {
       // force, or the connection the timeout abandoned stays open: a plain
       // close leaves active connections alone.
