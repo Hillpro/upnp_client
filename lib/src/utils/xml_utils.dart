@@ -13,16 +13,20 @@ extension XmlElementUtils on XmlElement {
   ) {
     final xmlList = getElement(listName);
     if (xmlList == null) return [];
-    return [
-      for (final item in xmlList.childElements)
-        if (item.name.qualified == itemName) create(item),
-    ];
+    return [for (final item in xmlList.findElements(itemName)) create(item)];
   }
 
-  /// Finds a child element by [localName], trying [namespace] first and
-  /// falling back to a local-name-only scan.
-  XmlElement? getElementAnyNs(String localName, {String? namespace}) =>
-      // ignore: deprecated_member_use
-      getElement(localName, namespace: namespace) ??
-      childElements.where((e) => e.name.local == localName).firstOrNull;
+  /// Finds a child element by [localName]: one in [namespace] first, then an
+  /// unprefixed one, then one with any prefix.
+  ///
+  /// The order keeps a vendor's `<v:errorCode>` from winning over the real,
+  /// unprefixed `<errorCode>` of the same parent.
+  XmlElement? getElementAnyNs(String localName, {String? namespace}) {
+    final named = childElements.where((e) => e.name.local == localName);
+    return named
+            .where((e) => namespace != null && e.name.namespaceUri == namespace)
+            .firstOrNull ??
+        named.where((e) => e.name.prefix == null).firstOrNull ??
+        named.firstOrNull;
+  }
 }

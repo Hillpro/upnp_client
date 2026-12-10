@@ -73,6 +73,21 @@ void main() {
       });
     }
 
+    test('prefers the real errorCode over a vendor one before it', () {
+      // Regression: the fallback took the first errorCode in any namespace.
+      const vendorFirst = '''
+        <Body><Fault><detail>
+          <u:UPnPError xmlns:u="urn:schemas-upnp-org:control-1-0">
+            <v:errorCode xmlns:v="urn:example-com:vendor">9</v:errorCode>
+            <errorCode>714</errorCode>
+          </u:UPnPError>
+        </detail></Fault></Body>''';
+      final ex = UPnPException.tryParseFromBody(
+        XmlDocument.parse(vendorFirst).rootElement,
+      );
+      expect(ex?.errorCode, 714);
+    });
+
     test('defaults errorDescription to empty when absent', () {
       const noDescription = '''
         <Body><Fault><detail>

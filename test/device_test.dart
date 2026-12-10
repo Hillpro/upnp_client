@@ -167,8 +167,8 @@ void main() {
     );
 
     test('builds an item that redeclares its namespace', () {
-      // Unknown elements are told apart by name alone: a service carrying its
-      // own xmlns, under a serviceList that has none, is still a service.
+      // Items are matched by qualified name, not namespace URI: a service
+      // redeclaring xmlns, under a serviceList that has none, is a service.
       final device = Device.fromXml(
         XmlDocument.parse(
           '<device><serviceList>'

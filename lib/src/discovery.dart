@@ -28,6 +28,10 @@ class DeviceDiscoverer {
   /// A stream of errors occurred during the discovery process.
   /// These errors are not fatal and will not stop the discovery process.
   ///
+  /// A failed description fetch is reported here whatever it throws, an
+  /// [Error] included, and nowhere else: an app that does not listen never
+  /// sees it.
+  ///
   /// Typed `Never`: the stream carries error events only, so there is no data
   /// event for it to hold.
   Stream<Never> get errors => _errors.stream;
