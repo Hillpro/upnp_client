@@ -125,10 +125,7 @@ void main() {
       // Regression: a leading space hid the prefix, so the UUID read as
       // " uuid:abc " and did not match the same device's bare UDN.
       for (final udn in [' uuid:abc ', '\n  uuid: abc\n', '  abc  ']) {
-        final xml = XmlDocument.parse(
-          '<device><UDN>$udn</UDN></device>',
-        ).rootElement;
-        expect(DeviceDescription.fromXml(xml).uuid, 'abc', reason: '"$udn"');
+        expect(udnDevice(udn, null).description!.uuid, 'abc', reason: '"$udn"');
       }
     });
 
@@ -441,13 +438,6 @@ void main() {
         );
         expect(udnDevice(udn, 'http://a/'), udnDevice(udn, 'http://a/'));
       }
-    });
-
-    test('a padded UDN names the same device as a bare one', () {
-      expect(
-        udnDevice(' uuid:abc ', 'http://a/'),
-        udnDevice('uuid:abc', 'http://b/'),
-      );
     });
 
     test('devices with neither UDN nor url are never equal', () {

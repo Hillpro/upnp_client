@@ -200,11 +200,23 @@ const soapFaultXml = '''
 </s:Envelope>
 ''';
 
-/// A vendor element in its own namespace, and an unknown one in the UPnP
-/// namespace: UDA 1.1 §2.3 has control points ignore both.
-const vendorElements =
-    '<v:extra xmlns:v="urn:example-com:vendor"><v:item/></v:extra>'
-    '<X_unknown>1</X_unknown>';
+/// A vendor element in its own namespace, an unknown one in the UPnP
+/// namespace, and vendor elements named like every list item: UDA 1.1 §2.3
+/// has control points ignore them all.
+final vendorElements = [
+  '<v:extra xmlns:v="urn:example-com:vendor"><v:item/></v:extra>',
+  '<X_unknown>1</X_unknown>',
+  for (final item in [
+    'service',
+    'device',
+    'icon',
+    'action',
+    'argument',
+    'stateVariable',
+    'allowedValue',
+  ])
+    '<v:$item xmlns:v="urn:example-com:vendor">x</v:$item>',
+].join();
 
 /// [xml] with [vendorElements] appended to the first `<listName>`.
 String withVendorElements(String xml, List<String> listNames) {
