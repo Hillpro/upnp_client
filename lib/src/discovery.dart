@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:upnp_client/src/device.dart';
+import 'package:upnp_client/src/utils/http_client.dart';
 import 'package:upnp_client/src/utils/m_search.dart';
 import 'package:xml/xml.dart';
 
@@ -158,14 +159,16 @@ class DeviceDiscoverer {
     }
 
     // UDA 1.1 §1.3.3: LOCATION must be a single absolute URL.
-    // Accept http and https; drop anything else (e.g. malformed or unknown schemes).
+    // Accept http and https; drop anything else (e.g. malformed or unknown
+    // schemes). Uri.parse accepts any port number, HttpClient only 1..65535.
     if (!{'http', 'https'}.contains(locationUri.scheme) ||
-        locationUri.host.isEmpty) {
+        locationUri.host.isEmpty ||
+        locationUri.port < 1 ||
+        locationUri.port > 65535) {
       return;
     }
 
-    final httpClient = HttpClient();
-    httpClient.connectionTimeout = _descriptionTimeout;
+    final httpClient = directHttpClient(connectionTimeout: _descriptionTimeout);
     try {
       // One deadline for the whole fetch. A device that sends headers and then
       // stalls mid-body used to hold this future open forever, and one such
@@ -175,7 +178,10 @@ class DeviceDiscoverer {
         locationUri,
         location,
       ).timeout(_descriptionTimeout);
-    } on Exception catch (e, st) {
+    } catch (e, st) {
+      // Errors too: nobody awaits this future, so whatever escapes it is an
+      // unhandled error that ends the isolate. A redirect to a bad port
+      // raises ArgumentError, a description nested too deep StackOverflowError.
       _emitError(e, st);
     } finally {
       // force, or the connection the timeout abandoned stays open: a plain
@@ -214,7 +220,9 @@ class DeviceDiscoverer {
   Future<void> _search(String searchTarget, int mx) async {
     final random = Random();
 
-    for (var (:socket, :targets) in _sockets) {
+    // A copy: stop() or start() can change _sockets during the delays below.
+    for (var searchSocket in List.of(_sockets)) {
+      final (:socket, :targets) = searchSocket;
       for (var target in targets) {
         final data = utf8.encode(
           mSearchRequest(host: target.host, searchTarget: searchTarget, mx: mx),
@@ -222,6 +230,7 @@ class DeviceDiscoverer {
 
         // UDA 1.1 §1.3.2: retransmit 3x with a random delay to avoid flooding.
         for (var i = 0; i < 3; i++) {
+          if (!_sockets.contains(searchSocket)) return;
           runZonedGuarded(
             () => socket.send(data, target.address, 1900),
             _emitError,
@@ -246,11 +255,13 @@ class DeviceDiscoverer {
   }) async {
     final devices = <Device>{};
 
-    var sub = _devices.stream.listen(devices.add);
-
-    await _search(searchTarget ?? 'upnp:rootdevice', mxFor(timeout));
-    await Future.delayed(timeout);
-    await sub.cancel();
+    final sub = _devices.stream.listen(devices.add);
+    try {
+      await _search(searchTarget ?? 'upnp:rootdevice', mxFor(timeout));
+      await Future.delayed(timeout);
+    } finally {
+      await sub.cancel();
+    }
 
     return devices.toList();
   }

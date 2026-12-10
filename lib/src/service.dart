@@ -8,6 +8,7 @@ import 'package:upnp_client/src/services/wan_connection.dart';
 import 'package:upnp_client/src/action.dart';
 import 'package:upnp_client/src/device.dart';
 import 'package:upnp_client/src/upnp_exception.dart';
+import 'package:upnp_client/src/utils/http_client.dart';
 import 'package:upnp_client/src/types/data_type.dart';
 import 'package:upnp_client/src/types/data_type_parsers.dart';
 import 'package:upnp_client/src/types/upnp_service_type.dart';
@@ -100,8 +101,7 @@ class Service {
       throw Exception('ERROR: Invalid Device or Service URL!');
     }
 
-    final httpClient = HttpClient();
-    httpClient.connectionTimeout = _actionTimeout;
+    final httpClient = directHttpClient(connectionTimeout: _actionTimeout);
     try {
       return await _fetchDescription(httpClient).timeout(_actionTimeout);
     } finally {
@@ -154,8 +154,7 @@ class Service {
     );
     final String xmlReq = builder.buildDocument().toXmlString();
 
-    final httpClient = HttpClient();
-    httpClient.connectionTimeout = _actionTimeout;
+    final httpClient = directHttpClient(connectionTimeout: _actionTimeout);
     try {
       return await _postAction(
         httpClient,

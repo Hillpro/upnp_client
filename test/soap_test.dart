@@ -158,6 +158,20 @@ void main() {
       await device.renderingControl!.getVolumeOrNull();
       expect(seen.single.path, '/abs/RenderingControl/control');
     });
+
+    test(
+      'posts to the device directly when the environment names a proxy',
+      () async {
+        final proxy = await RecordingProxy.start();
+        addTearDown(proxy.close);
+        await HttpOverrides.runWithHttpOverrides(
+          () => device.avTransport!.setAVTransportURI('http://host/a.mp3'),
+          proxy.overrides,
+        );
+        expect(proxy.requests, 0);
+        expect(seen.single.method, 'POST');
+      },
+    );
   });
 
   group('response handling', () {
@@ -509,6 +523,18 @@ void main() {
       expect(seen.single.path, '/base/AVTransport.xml');
       expect(description.actions.single.name, 'SetVolume');
       expect(description.stateVariables, hasLength(2));
+    });
+
+    test('fetches directly when the environment names a proxy', () async {
+      reply(200, scpdXml);
+      final proxy = await RecordingProxy.start();
+      addTearDown(proxy.close);
+      await HttpOverrides.runWithHttpOverrides(
+        () => device.services.first.getDescription(),
+        proxy.overrides,
+      );
+      expect(proxy.requests, 0);
+      expect(seen.single.method, 'GET');
     });
 
     test('reports the HTTP status instead of an XML parse error', () async {

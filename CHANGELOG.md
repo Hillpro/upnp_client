@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## 1.8.1
+
+- **FIX**: A search response with an invalid LOCATION port no longer ends the process. Any failed description fetch, an `Error` included, goes to `errors`
+- **FIX**: Requests to devices ignore `HTTP_PROXY` and `HTTPS_PROXY`, where they were sent to the proxy
+- **FIX**: `getDevices()` no longer throws `ConcurrentModificationError` when `stop()` lands during its search
+
+
 ## 1.8.0
 
 - **FIX**: SOAP requests open with the `<?xml version="1.0"?>` declaration of the request template (UDA 1.1 §3.2.1)

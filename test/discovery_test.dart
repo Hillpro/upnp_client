@@ -22,12 +22,14 @@ void main() {
   late Duration descriptionDelay;
   late Completer<void> fetchStarted;
   late String descriptionBody;
+  late Map<String, String> descriptionHeaders;
   late DeviceDiscoverer discoverer;
   late int ssdpPort;
 
   setUp(() async {
     descriptionStatus = 200;
     descriptionBody = deviceDescriptionXml;
+    descriptionHeaders = {};
     descriptionDelay = Duration.zero;
     fetchStarted = Completer<void>();
     server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
@@ -39,6 +41,7 @@ void main() {
       try {
         request.response.statusCode = descriptionStatus;
         request.response.headers.contentType = ContentType.parse('text/xml');
+        descriptionHeaders.forEach(request.response.headers.set);
         request.response.write(descriptionBody);
         await request.response.close();
       } catch (_) {
@@ -173,6 +176,47 @@ void main() {
     );
   });
 
+  test(
+    'reports an error when the description redirects to a bad port',
+    () async {
+      // Regression: HttpClient raises ArgumentError, which `on Exception` let
+      // out of the unawaited fetch, ending the process.
+      descriptionStatus = HttpStatus.found;
+      descriptionHeaders = {'location': 'http://127.0.0.1:99999/desc.xml'};
+
+      await expectLater(
+        sendUntil(searchResponse(), discoverer.errors.first),
+        throwsA(isA<ArgumentError>()),
+      );
+    },
+  );
+
+  test(
+    'fetches the description directly when the environment names a proxy',
+    () async {
+      final proxy = await RecordingProxy.start();
+      addTearDown(proxy.close);
+      // The listener runs in the zone start() was called in, so the overrides
+      // reach the description fetch only if the discoverer starts inside them.
+      discoverer.dispose();
+      discoverer = DeviceDiscoverer();
+      await HttpOverrides.runWithHttpOverrides(
+        () => discoverer.start(
+          port: ssdpPort,
+          addressTypes: [InternetAddressType.IPv4],
+        ),
+        proxy.overrides,
+      );
+
+      final device = await sendUntil(
+        searchResponse(),
+        discoverer.devices.first,
+      );
+      expect(device.url, location());
+      expect(proxy.requests, 0);
+    },
+  );
+
   group('ignores', () {
     /// Sends [payload] and asserts that no device results from it.
     ///
@@ -216,6 +260,16 @@ void main() {
     );
 
     test(
+      'a LOCATION whose port is out of range',
+      // Regression: the fetch threw ArgumentError and ended the process.
+      () => expectIgnored(
+        searchResponse(
+          locationHeader: 'LOCATION: http://127.0.0.1:99999/d.xml',
+        ),
+      ),
+    );
+
+    test(
       'a LOCATION that is not a URL',
       () =>
           expectIgnored(searchResponse(locationHeader: 'LOCATION: not-a-url')),
@@ -245,6 +299,20 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 600));
       await expectLater(discoverer.devices, emitsDone);
     });
+
+    test(
+      'a stop() while the search is sending ends getDevices quietly',
+      () async {
+        // Regression: _search iterated _sockets across its send delays, so a
+        // stop() in between threw ConcurrentModificationError out of
+        // getDevices and left its listener on the devices stream.
+        final search = discoverer.getDevices(
+          timeout: const Duration(milliseconds: 200),
+        );
+        discoverer.stop();
+        await expectLater(search, completion(isEmpty));
+      },
+    );
 
     test('stop can be called more than once', () {
       expect(discoverer.stop, returnsNormally);

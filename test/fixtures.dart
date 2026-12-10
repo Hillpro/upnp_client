@@ -1,3 +1,5 @@
+import 'dart:io';
+
 /// A device description exercising metadata, icons, several service types and
 /// an embedded device. Uses the real default namespace, as devices do.
 const deviceDescriptionXml = '''
@@ -197,3 +199,36 @@ const soapFaultXml = '''
   </s:Body>
 </s:Envelope>
 ''';
+
+/// Answers every HttpClient that takes its proxy from the environment with
+/// [port], as `HTTP_PROXY=127.0.0.1:<port>` would.
+class EnvironmentProxy extends HttpOverrides {
+  final int port;
+
+  EnvironmentProxy(this.port);
+
+  @override
+  String findProxyFromEnvironment(Uri url, Map<String, String>? environment) =>
+      'PROXY 127.0.0.1:$port';
+}
+
+/// A proxy on loopback that counts what reaches it and answers 502.
+class RecordingProxy {
+  final HttpServer _server;
+  var requests = 0;
+
+  RecordingProxy._(this._server) {
+    _server.listen((request) {
+      requests++;
+      request.response.statusCode = HttpStatus.badGateway;
+      request.response.close();
+    });
+  }
+
+  static Future<RecordingProxy> start() async =>
+      RecordingProxy._(await HttpServer.bind(InternetAddress.loopbackIPv4, 0));
+
+  HttpOverrides get overrides => EnvironmentProxy(_server.port);
+
+  Future<void> close() => _server.close(force: true);
+}
