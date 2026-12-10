@@ -254,8 +254,8 @@ class Service {
       builder.buildDocument().rootElement,
     );
 
-    // Namespace first, then local name. UDA 1.1 §3.2.2 requires the device to
-    // echo the request namespace, so a `...:1` request should come back in
+    // Looked up by namespace, then by local name (see getElementAnyNs).
+    // UDA 1.1 §3.2.2 requires the device to echo the request namespace, so a `...:1` request should come back in
     // `...:1` - but a device that answers in another version of its own service
     // type is still answering, and dropping the out arguments over it would
     // undo the version-independent matching.
