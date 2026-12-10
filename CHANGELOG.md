@@ -7,7 +7,7 @@ All notable changes to this project will be documented in this file.
 - **FIX**: A search response with an invalid LOCATION port no longer ends the process. Any failed description fetch, an `Error` included, goes to `errors`
 - **FIX**: Requests to devices ignore `HTTP_PROXY` and `HTTPS_PROXY`, where they were sent to the proxy
 - **FIX**: `getDevices()` no longer throws `ConcurrentModificationError` when `stop()` lands during its search
-- **FIX**: Unknown elements in a description's lists are ignored, where they dropped the device or became an empty icon or allowed value (UDA 1.1 §2.3)
+- **FIX**: Unknown elements in a description's lists are ignored, where they dropped the device or became an empty icon or allowed value (UDA 1.1 §2.3 and §2.5)
 - **FIX**: An empty `<URLBase>` falls back to the description URL, where every request to the device threw `ArgumentError` (UDA 1.0 §2.1)
 - **FIX**: Devices with an empty `<UDN>` are told apart by their LOCATION, where they compared equal
 - **FIX**: `DeviceDescription.uuid` trims surrounding whitespace, where a padded UDN kept it and its `uuid:` prefix
