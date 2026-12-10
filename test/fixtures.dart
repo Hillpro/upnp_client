@@ -200,6 +200,20 @@ const soapFaultXml = '''
 </s:Envelope>
 ''';
 
+/// A vendor element in its own namespace, and an unknown one in the UPnP
+/// namespace: UDA 1.1 §2.3 has control points ignore both.
+const vendorElements =
+    '<v:extra xmlns:v="urn:example-com:vendor"><v:item/></v:extra>'
+    '<X_unknown>1</X_unknown>';
+
+/// [xml] with [vendorElements] appended to the first `<listName>`.
+String withVendorElements(String xml, List<String> listNames) {
+  for (final listName in listNames) {
+    xml = xml.replaceFirst('</$listName>', '$vendorElements</$listName>');
+  }
+  return xml;
+}
+
 /// Answers every HttpClient that takes its proxy from the environment with
 /// [port], as `HTTP_PROXY=127.0.0.1:<port>` would.
 class EnvironmentProxy extends HttpOverrides {

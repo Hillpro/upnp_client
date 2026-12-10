@@ -1,15 +1,23 @@
 import 'package:xml/xml.dart';
 
 extension XmlElementUtils on XmlElement {
-  List<T> loadList<T>(String name, T Function(XmlElement) create) {
-    var xmlList = getElement(name);
-    List<T> list = <T>[];
-    if (xmlList != null) {
-      for (var info in xmlList.childElements) {
-        list.add(create(info));
-      }
-    }
-    return list;
+  /// Builds a [T] from each `<itemName>` child of the `<listName>` child.
+  ///
+  /// UDA 1.1 §2.3: control points MUST ignore unknown elements, so only items
+  /// named [itemName] in the list's own namespace are built.
+  List<T> loadList<T>(
+    String listName,
+    String itemName,
+    T Function(XmlElement) create,
+  ) {
+    final xmlList = getElement(listName);
+    if (xmlList == null) return [];
+    return [
+      for (final item in xmlList.childElements)
+        if (item.name.local == itemName &&
+            item.name.namespaceUri == xmlList.name.namespaceUri)
+          create(item),
+    ];
   }
 
   /// Finds a child element by [localName], trying [namespace] first and

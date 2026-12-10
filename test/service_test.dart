@@ -139,6 +139,24 @@ void main() {
       expect(arguments.last.isReturnValue, isTrue);
     });
 
+    test('ignores unknown elements in every SCPD list', () {
+      // Regression: every child of a list was parsed as an item, so a vendor
+      // element made getDescription() throw or added an allowed value.
+      final scpd = XmlDocument.parse(
+        withVendorElements(scpdXml, [
+          'actionList',
+          'argumentList',
+          'serviceStateTable',
+          'allowedValueList',
+        ]),
+      ).rootElement;
+      final tolerant = ServiceDescription.fromXml(device.services.first, scpd);
+      expect(tolerant.actions, hasLength(1));
+      expect(tolerant.actions.single.arguments, hasLength(2));
+      expect(tolerant.stateVariables, hasLength(2));
+      expect(tolerant.stateVariables.last.allowedValues, ['NORMAL', 'SHUFFLE']);
+    });
+
     test('parses state variables', () {
       expect(description.stateVariables, hasLength(2));
       final volume = description.stateVariables.first;

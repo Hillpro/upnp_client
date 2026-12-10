@@ -305,8 +305,16 @@ class ServiceDescription {
       throw Exception('ERROR: Invalid Service Description XML!\n$xml');
     }
 
-    actions = xml.loadList('actionList', (xml) => Action.fromXml(service, xml));
-    stateVariables = xml.loadList('serviceStateTable', StateVariable.fromXml);
+    actions = xml.loadList(
+      'actionList',
+      'action',
+      (xml) => Action.fromXml(service, xml),
+    );
+    stateVariables = xml.loadList(
+      'serviceStateTable',
+      'stateVariable',
+      StateVariable.fromXml,
+    );
   }
 
   @override
@@ -380,7 +388,11 @@ class StateVariable {
       (dt) => dt.value == xml.getElement('dataType')?.innerText,
     );
     defaultValue = xml.getElement('defaultValue')?.innerText;
-    allowedValues = xml.loadList('allowedValueList', (xml) => xml.innerText);
+    allowedValues = xml.loadList(
+      'allowedValueList',
+      'allowedValue',
+      (xml) => xml.innerText,
+    );
     final range = xml.getElement('allowedValueRange');
     allowedValueRange = range == null ? null : AllowedValueRange.fromXml(range);
   }

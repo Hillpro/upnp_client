@@ -139,6 +139,25 @@ void main() {
       expect(device.devices.single.services, hasLength(1));
     });
 
+    test(
+      'ignores unknown elements in serviceList, deviceList and iconList',
+      () {
+        // Regression: every child of a list was parsed as an item, so a vendor
+        // element dropped the whole device or became an empty Icon.
+        final root = XmlDocument.parse(
+          withVendorElements(deviceDescriptionXml, [
+            'serviceList',
+            'deviceList',
+            'iconList',
+          ]),
+        ).rootElement;
+        final device = Device.fromXmlTyped(root.getElement('device')!);
+        expect(device.services, hasLength(4));
+        expect(device.devices, hasLength(1));
+        expect(device.description!.icons, hasLength(1));
+      },
+    );
+
     test('propagates urlBase to embedded devices', () {
       final device = parseDevice();
       expect(device.urlBase, 'http://192.168.1.50:8080/base/');
@@ -158,6 +177,21 @@ void main() {
         reason: 'embedded devices inherit the resolved base',
       );
     });
+
+    for (final (label, urlBase) in [('an empty', ''), ('a blank', ' \n ')]) {
+      test('treats $label URLBase as absent, as UDA 1.0 §2.1 does', () {
+        // Regression: the empty string became the base, and every request
+        // threw ArgumentError (No host specified in URI).
+        final root = XmlDocument.parse(deviceDescriptionXml).rootElement;
+        final device = Device.fromXml(
+          root.getElement('device')!,
+          'http://host/desc.xml',
+          urlBase,
+        );
+        expect(device.urlBase, 'http://host/desc.xml');
+        expect(device.devices.single.urlBase, 'http://host/desc.xml');
+      });
+    }
   });
 
   group('serviceOfType', () {
@@ -370,6 +404,19 @@ void main() {
       // UDN may itself look like a url. The identity kinds must stay disjoint.
       const url = 'http://192.168.1.50/d.xml';
       expect(udnDevice(url, 'http://other/'), isNot(udnDevice(null, url)));
+    });
+
+    test('an empty UDN falls back to the location url', () {
+      // Regression: an empty UDN counted as an identity, so two different
+      // devices compared equal and getDevices kept only one of them.
+      for (final udn in ['', 'uuid:', '  ']) {
+        expect(
+          udnDevice(udn, 'http://a/'),
+          isNot(udnDevice(udn, 'http://b/')),
+          reason: 'UDN "$udn"',
+        );
+        expect(udnDevice(udn, 'http://a/'), udnDevice(udn, 'http://a/'));
+      }
     });
 
     test('devices with neither UDN nor url are never equal', () {

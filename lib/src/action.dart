@@ -24,7 +24,7 @@ class Action {
     }
 
     name = xml.getElement('name')?.innerText;
-    arguments = xml.loadList('argumentList', Argument.fromXml);
+    arguments = xml.loadList('argumentList', 'argument', Argument.fromXml);
   }
 
   @override

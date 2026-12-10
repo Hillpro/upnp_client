@@ -19,7 +19,7 @@ XmlElement bodyOf(String envelope) => XmlDocument.parse(
 
 void main() {
   group('UPnPException.tryParseFromBody', () {
-    test('parses a prefixed SOAP fault', () {
+    test('parses a fault whose SOAP envelope is prefixed', () {
       final ex = UPnPException.tryParseFromBody(
         bodyOf(soapFaultXml),
         actionName: 'Play',
@@ -48,6 +48,38 @@ void main() {
       expect(ex?.errorCode, 401);
       expect(ex?.errorDescription, 'Invalid Action');
       expect(ex?.actionName, isNull);
+    });
+
+    test('parses a UPnPError whose children carry its prefix', () {
+      // Regression: the children were looked up unqualified, so the code was
+      // lost and the fault read as no fault at all.
+      const prefixed = '''
+        <Body><Fault><detail>
+          <u:UPnPError xmlns:u="urn:schemas-upnp-org:control-1-0">
+            <u:errorCode>714</u:errorCode>
+            <u:errorDescription>NoSuchEntryInArray</u:errorDescription>
+          </u:UPnPError>
+        </detail></Fault></Body>''';
+      final ex = UPnPException.tryParseFromBody(
+        XmlDocument.parse(prefixed).rootElement,
+      );
+      expect(ex?.errorCode, 714);
+      expect(ex?.errorDescription, 'NoSuchEntryInArray');
+    });
+
+    test('parses the schema form: prefixed UPnPError, bare children', () {
+      const schemaForm = '''
+        <Body><Fault><detail>
+          <u:UPnPError xmlns:u="urn:schemas-upnp-org:control-1-0">
+            <errorCode>402</errorCode>
+            <errorDescription>Invalid Args</errorDescription>
+          </u:UPnPError>
+        </detail></Fault></Body>''';
+      final ex = UPnPException.tryParseFromBody(
+        XmlDocument.parse(schemaForm).rootElement,
+      );
+      expect(ex?.errorCode, 402);
+      expect(ex?.errorDescription, 'Invalid Args');
     });
 
     test('defaults errorDescription to empty when absent', () {
