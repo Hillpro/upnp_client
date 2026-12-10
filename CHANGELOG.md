@@ -11,6 +11,7 @@ All notable changes to this project will be documented in this file.
 - **FIX**: An empty `<URLBase>` falls back to the description URL, where every request to the device threw `ArgumentError` (UDA 1.0 §2.1)
 - **FIX**: Devices with an empty `<UDN>` are told apart by their LOCATION, where they compared equal
 - **FIX**: A `UPnPError` whose children carry a namespace prefix keeps its error code (UDA 1.1 §3.2.5)
+- **INFO**: `addPortMapping()` documents that a zero lease is permanent only on version 1 services; a `WANIPConnection:2` gateway grants its maximum (WANIPConnection:2 §2.3.16)
 
 
 ## 1.8.0

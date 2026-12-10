@@ -1,2 +1,5 @@
 docs/
 doc/
+build/
+bin/
+coverage/
