@@ -69,16 +69,21 @@ class Device {
       throw Exception('ERROR: Invalid Device XML!\n$xml');
     }
 
-    urlBase ??= url;
+    // UDA 1.0 §2.1: an empty URLBase means the description URL, as an
+    // absent one does.
+    final declaredBase = urlBase?.trim();
+    urlBase = declaredBase == null || declaredBase.isEmpty ? url : declaredBase;
 
     description = DeviceDescription.fromXml(xml);
 
     services = xml.loadList(
       'serviceList',
+      'service',
       (xml) => Service.fromXmlTyped(this, xml),
     );
     devices = xml.loadList(
       'deviceList',
+      'device',
       (xml) => Device.fromXmlTyped(xml, null, urlBase),
     );
   }
@@ -179,8 +184,9 @@ class Device {
   /// The kind tag keeps the two namespaces disjoint: §1.1.4 requires control
   /// points to accept malformed UUIDs, so a UDN may itself look like a URL.
   ({String kind, String value})? get _identity {
+    // An empty UDN, or a bare "uuid:", names no device.
     final uuid = description?.uuid;
-    if (uuid != null) return (kind: 'uuid', value: uuid);
+    if (uuid != null && uuid.isNotEmpty) return (kind: 'uuid', value: uuid);
     final location = url;
     return location == null ? null : (kind: 'url', value: location);
   }
@@ -264,8 +270,14 @@ class DeviceDescription {
 
   /// UDA 1.1 §1.1.4 — UDN MUST begin with "uuid:", but some UDA 1.0 devices
   /// may not comply. Falls back to the raw UDN as the identifier.
-  String? get uuid =>
-      udn?.startsWith('uuid:') == true ? udn?.substring(5) : udn;
+  ///
+  /// Surrounding whitespace is dropped, before and after the prefix.
+  String? get uuid {
+    final trimmed = udn?.trim();
+    return trimmed != null && trimmed.startsWith('uuid:')
+        ? trimmed.substring(5).trim()
+        : trimmed;
+  }
 
   DeviceDescription.fromXml(XmlElement xml) {
     deviceType = xml.getElement('deviceType')?.innerText;
@@ -282,7 +294,7 @@ class DeviceDescription {
     udn = xml.getElement('UDN')?.innerText;
     upc = xml.getElement('UPC')?.innerText;
 
-    icons = xml.loadList('iconList', (icon) => Icon.fromXml(icon));
+    icons = xml.loadList('iconList', 'icon', Icon.fromXml);
     presentationUrl = xml.getElement('presentationURL')?.innerText;
   }
 

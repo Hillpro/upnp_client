@@ -83,7 +83,11 @@ abstract class WanConnectionService extends Service {
   /// [internalClient] (§2.4.16).
   ///
   /// An empty [remoteHost] is the wildcard, accepting traffic from any source.
-  /// A [leaseDuration] of [Duration.zero] requests a permanent mapping.
+  /// A [leaseDuration] of [Duration.zero] requests a permanent mapping on
+  /// WANIPConnection:1 and WANPPPConnection:1 (IP:1 §2.2.14). A
+  /// WANIPConnection:2 gateway grants its maximum lease instead, typically
+  /// 604800 seconds (one week), since :2 creates no static mappings
+  /// (IP:2 §2.3.16).
   ///
   /// Throws [UPnPException] whose [UPnPException.errorCode] is
   /// [WanConnectionError.conflictInMappingEntry] when [externalPort] and

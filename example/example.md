@@ -75,7 +75,9 @@ Three things worth knowing before relying on this:
   on a host that also has a VM bridge or VPN.
 - **Many gateways refuse timed leases**, answering
   `WanConnectionError.onlyPermanentLeasesSupported` (725). Retry with
-  `Duration.zero` and delete the mapping yourself on shutdown.
+  `Duration.zero` and delete the mapping yourself on shutdown. Zero is
+  permanent only on a version 1 service: a `WANIPConnection:2` gateway
+  grants its maximum lease instead, typically one week.
 - **A conflicting port throws** `WanConnectionError.conflictInMappingEntry`
   (718) rather than stealing the mapping, because the port belongs to another
   host on the network.

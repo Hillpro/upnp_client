@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:upnp_client/src/device.dart';
+import 'package:upnp_client/src/utils/http_client.dart';
 import 'package:upnp_client/src/utils/m_search.dart';
 import 'package:xml/xml.dart';
 
@@ -26,6 +27,10 @@ class DeviceDiscoverer {
 
   /// A stream of errors occurred during the discovery process.
   /// These errors are not fatal and will not stop the discovery process.
+  ///
+  /// A failed description fetch is reported here whatever it throws, an
+  /// [Error] included, and nowhere else: an app that does not listen never
+  /// sees it.
   ///
   /// Typed `Never`: the stream carries error events only, so there is no data
   /// event for it to hold.
@@ -130,7 +135,9 @@ class DeviceDiscoverer {
           return;
         }
 
-        _addDevice(headers);
+        // Nobody awaits this future, so whatever escapes it, an Error
+        // included, would be an unhandled error that ends the isolate.
+        _addDevice(headers).catchError(_emitError);
       }
     }, onError: _emitError);
   }
@@ -147,25 +154,16 @@ class DeviceDiscoverer {
     if (separatorIndex == -1) return;
     final location = locationHeader.substring(separatorIndex + 1).trim();
 
-    final Uri locationUri;
-    try {
-      locationUri = Uri.parse(location);
-    } on FormatException catch (e, st) {
-      // A device advertising an unparseable LOCATION is worth reporting, so
-      // this stays on the errors stream rather than being dropped quietly.
-      _emitError(e, st);
-      return;
-    }
+    final locationUri = Uri.parse(location);
 
     // UDA 1.1 §1.3.3: LOCATION must be a single absolute URL.
-    // Accept http and https; drop anything else (e.g. malformed or unknown schemes).
+    // Accept http and https; drop anything else (e.g. unknown schemes).
     if (!{'http', 'https'}.contains(locationUri.scheme) ||
         locationUri.host.isEmpty) {
       return;
     }
 
-    final httpClient = HttpClient();
-    httpClient.connectionTimeout = _descriptionTimeout;
+    final httpClient = directHttpClient(connectionTimeout: _descriptionTimeout);
     try {
       // One deadline for the whole fetch. A device that sends headers and then
       // stalls mid-body used to hold this future open forever, and one such
@@ -175,8 +173,6 @@ class DeviceDiscoverer {
         locationUri,
         location,
       ).timeout(_descriptionTimeout);
-    } on Exception catch (e, st) {
-      _emitError(e, st);
     } finally {
       // force, or the connection the timeout abandoned stays open: a plain
       // close leaves active connections alone.
@@ -214,7 +210,9 @@ class DeviceDiscoverer {
   Future<void> _search(String searchTarget, int mx) async {
     final random = Random();
 
-    for (var (:socket, :targets) in _sockets) {
+    // A copy: stop() or start() can change _sockets during the delays below.
+    for (var searchSocket in List.of(_sockets)) {
+      final (:socket, :targets) = searchSocket;
       for (var target in targets) {
         final data = utf8.encode(
           mSearchRequest(host: target.host, searchTarget: searchTarget, mx: mx),
@@ -222,6 +220,7 @@ class DeviceDiscoverer {
 
         // UDA 1.1 §1.3.2: retransmit 3x with a random delay to avoid flooding.
         for (var i = 0; i < 3; i++) {
+          if (!_sockets.contains(searchSocket)) return;
           runZonedGuarded(
             () => socket.send(data, target.address, 1900),
             _emitError,
@@ -246,11 +245,13 @@ class DeviceDiscoverer {
   }) async {
     final devices = <Device>{};
 
-    var sub = _devices.stream.listen(devices.add);
-
-    await _search(searchTarget ?? 'upnp:rootdevice', mxFor(timeout));
-    await Future.delayed(timeout);
-    await sub.cancel();
+    final sub = _devices.stream.listen(devices.add);
+    try {
+      await _search(searchTarget ?? 'upnp:rootdevice', mxFor(timeout));
+      await Future.delayed(timeout);
+    } finally {
+      await sub.cancel();
+    }
 
     return devices.toList();
   }

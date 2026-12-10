@@ -6,6 +6,8 @@ import 'package:xml/xml.dart';
 /// HTTP 500 responses carry a SOAP Fault with `<UPnPError>` containing an
 /// `<errorCode>` (401–899) and optional `<errorDescription>`.
 class UPnPException implements Exception {
+  static const _controlNs = 'urn:schemas-upnp-org:control-1-0';
+
   /// Numeric error code per UDA 1.1 §3.2.5 Table 3-3.
   ///
   /// Standard ranges:
@@ -65,16 +67,21 @@ class UPnPException implements Exception {
 
     final upnpError = detail.getElementAnyNs(
       'UPnPError',
-      namespace: 'urn:schemas-upnp-org:control-1-0',
+      namespace: _controlNs,
     );
     if (upnpError == null) return null;
 
-    final codeText = upnpError.getElement('errorCode')?.innerText;
+    final codeText = upnpError
+        .getElementAnyNs('errorCode', namespace: _controlNs)
+        ?.innerText;
     final code = codeText != null ? int.tryParse(codeText) : null;
     if (code == null) return null;
 
     final description =
-        upnpError.getElement('errorDescription')?.innerText ?? '';
+        upnpError
+            .getElementAnyNs('errorDescription', namespace: _controlNs)
+            ?.innerText ??
+        '';
 
     return UPnPException(
       errorCode: code,

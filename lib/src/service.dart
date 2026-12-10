@@ -8,6 +8,7 @@ import 'package:upnp_client/src/services/wan_connection.dart';
 import 'package:upnp_client/src/action.dart';
 import 'package:upnp_client/src/device.dart';
 import 'package:upnp_client/src/upnp_exception.dart';
+import 'package:upnp_client/src/utils/http_client.dart';
 import 'package:upnp_client/src/types/data_type.dart';
 import 'package:upnp_client/src/types/data_type_parsers.dart';
 import 'package:upnp_client/src/types/upnp_service_type.dart';
@@ -100,8 +101,7 @@ class Service {
       throw Exception('ERROR: Invalid Device or Service URL!');
     }
 
-    final httpClient = HttpClient();
-    httpClient.connectionTimeout = _actionTimeout;
+    final httpClient = directHttpClient(connectionTimeout: _actionTimeout);
     try {
       return await _fetchDescription(httpClient).timeout(_actionTimeout);
     } finally {
@@ -154,8 +154,7 @@ class Service {
     );
     final String xmlReq = builder.buildDocument().toXmlString();
 
-    final httpClient = HttpClient();
-    httpClient.connectionTimeout = _actionTimeout;
+    final httpClient = directHttpClient(connectionTimeout: _actionTimeout);
     try {
       return await _postAction(
         httpClient,
@@ -255,11 +254,12 @@ class Service {
       builder.buildDocument().rootElement,
     );
 
-    // Namespace first, then local name. UDA 1.1 §3.2.2 requires the device to
-    // echo the request namespace, so a `...:1` request should come back in
-    // `...:1` - but a device that answers in another version of its own service
-    // type is still answering, and dropping the out arguments over it would
-    // undo the version-independent matching.
+    // Not by namespace alone (see getElementAnyNs for the order). UDA 1.1
+    // §3.2.2 requires the device to echo the request namespace, so a `...:1`
+    // request should come back in `...:1` - but a device that answers in
+    // another version of its own service type is still answering, and
+    // dropping the out arguments over it would undo the version-independent
+    // matching.
     final XmlElement? respEl = respXml.getElementAnyNs(
       '${name}Response',
       namespace: type!,
@@ -306,8 +306,16 @@ class ServiceDescription {
       throw Exception('ERROR: Invalid Service Description XML!\n$xml');
     }
 
-    actions = xml.loadList('actionList', (xml) => Action.fromXml(service, xml));
-    stateVariables = xml.loadList('serviceStateTable', StateVariable.fromXml);
+    actions = xml.loadList(
+      'actionList',
+      'action',
+      (xml) => Action.fromXml(service, xml),
+    );
+    stateVariables = xml.loadList(
+      'serviceStateTable',
+      'stateVariable',
+      StateVariable.fromXml,
+    );
   }
 
   @override
@@ -381,7 +389,11 @@ class StateVariable {
       (dt) => dt.value == xml.getElement('dataType')?.innerText,
     );
     defaultValue = xml.getElement('defaultValue')?.innerText;
-    allowedValues = xml.loadList('allowedValueList', (xml) => xml.innerText);
+    allowedValues = xml.loadList(
+      'allowedValueList',
+      'allowedValue',
+      (xml) => xml.innerText,
+    );
     final range = xml.getElement('allowedValueRange');
     allowedValueRange = range == null ? null : AllowedValueRange.fromXml(range);
   }

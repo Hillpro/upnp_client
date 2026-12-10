@@ -1,21 +1,34 @@
 import 'package:xml/xml.dart';
 
 extension XmlElementUtils on XmlElement {
-  List<T> loadList<T>(String name, T Function(XmlElement) create) {
-    var xmlList = getElement(name);
-    List<T> list = <T>[];
-    if (xmlList != null) {
-      for (var info in xmlList.childElements) {
-        list.add(create(info));
-      }
-    }
-    return list;
+  /// Builds a [T] from each `<itemName>` child of the `<listName>` child.
+  ///
+  /// UDA 1.1 §2.3 and §2.5: control points MUST ignore unknown elements, so
+  /// only children named [itemName] as written are built, and a vendor's
+  /// `<v:service>` is skipped.
+  List<T> loadList<T>(
+    String listName,
+    String itemName,
+    T Function(XmlElement) create,
+  ) {
+    final xmlList = getElement(listName);
+    if (xmlList == null) return [];
+    return [for (final item in xmlList.findElements(itemName)) create(item)];
   }
 
-  /// Finds a child element by [localName], trying [namespace] first and
-  /// falling back to a local-name-only scan.
-  XmlElement? getElementAnyNs(String localName, {String? namespace}) =>
-      // ignore: deprecated_member_use
-      getElement(localName, namespace: namespace) ??
-      childElements.where((e) => e.name.local == localName).firstOrNull;
+  /// Finds a child element by [localName]: one in [namespace] first, then one
+  /// in no namespace, then one in any namespace.
+  ///
+  /// The order keeps a vendor's `errorCode`, prefixed or in its own default
+  /// namespace, from winning over the real one of the same parent.
+  XmlElement? getElementAnyNs(String localName, {String? namespace}) {
+    final named = childElements.where((e) => e.name.local == localName);
+    return (namespace == null
+            ? null
+            : named
+                  .where((e) => e.name.namespaceUri == namespace)
+                  .firstOrNull) ??
+        named.where((e) => e.name.namespaceUri == null).firstOrNull ??
+        named.firstOrNull;
+  }
 }

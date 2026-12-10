@@ -19,7 +19,7 @@ XmlElement bodyOf(String envelope) => XmlDocument.parse(
 
 void main() {
   group('UPnPException.tryParseFromBody', () {
-    test('parses a prefixed SOAP fault', () {
+    test('parses a fault whose SOAP envelope is prefixed', () {
       final ex = UPnPException.tryParseFromBody(
         bodyOf(soapFaultXml),
         actionName: 'Play',
@@ -49,6 +49,56 @@ void main() {
       expect(ex?.errorDescription, 'Invalid Action');
       expect(ex?.actionName, isNull);
     });
+
+    // Regression: the children were looked up unqualified, so the fully
+    // prefixed form lost its code and read as no fault at all.
+    for (final (label, child) in [
+      ('whose children carry its prefix', 'u:'),
+      ('in the schema form: prefixed UPnPError, bare children', ''),
+    ]) {
+      test('parses a UPnPError $label', () {
+        final xml =
+            '''
+          <Body><Fault><detail>
+            <u:UPnPError xmlns:u="urn:schemas-upnp-org:control-1-0">
+              <${child}errorCode>714</${child}errorCode>
+              <${child}errorDescription>NoSuchEntryInArray</${child}errorDescription>
+            </u:UPnPError>
+          </detail></Fault></Body>''';
+        final ex = UPnPException.tryParseFromBody(
+          XmlDocument.parse(xml).rootElement,
+        );
+        expect(ex?.errorCode, 714);
+        expect(ex?.errorDescription, 'NoSuchEntryInArray');
+      });
+    }
+
+    // Regression: the fallback took the first errorCode in any namespace.
+    for (final (label, vendorErrorCode) in [
+      (
+        'prefixed',
+        '<v:errorCode xmlns:v="urn:example-com:vendor">9</v:errorCode>',
+      ),
+      (
+        'in its own default namespace',
+        '<errorCode xmlns="urn:example-com:vendor">9</errorCode>',
+      ),
+    ]) {
+      test('prefers the real errorCode over a vendor one $label', () {
+        final xml =
+            '''
+          <Body><Fault><detail>
+            <u:UPnPError xmlns:u="urn:schemas-upnp-org:control-1-0">
+              $vendorErrorCode
+              <errorCode>714</errorCode>
+            </u:UPnPError>
+          </detail></Fault></Body>''';
+        final ex = UPnPException.tryParseFromBody(
+          XmlDocument.parse(xml).rootElement,
+        );
+        expect(ex?.errorCode, 714);
+      });
+    }
 
     test('defaults errorDescription to empty when absent', () {
       const noDescription = '''

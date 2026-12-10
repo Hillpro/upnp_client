@@ -1,3 +1,5 @@
+import 'dart:io';
+
 /// A device description exercising metadata, icons, several service types and
 /// an embedded device. Uses the real default namespace, as devices do.
 const deviceDescriptionXml = '''
@@ -197,3 +199,55 @@ const soapFaultXml = '''
   </s:Body>
 </s:Envelope>
 ''';
+
+/// A vendor element in its own namespace, an unknown one in the UPnP
+/// namespace, and vendor elements named like every list item: UDA 1.1 §2.3
+/// has control points ignore them all.
+final vendorElements = [
+  '<v:extra xmlns:v="urn:example-com:vendor"><v:item/></v:extra>',
+  '<X_unknown>1</X_unknown>',
+  for (final item in [
+    'service',
+    'device',
+    'icon',
+    'action',
+    'argument',
+    'stateVariable',
+    'allowedValue',
+  ])
+    '<v:$item xmlns:v="urn:example-com:vendor">x</v:$item>',
+].join();
+
+/// [xml] with [vendorElements] appended to the first `<listName>`.
+String withVendorElements(String xml, List<String> listNames) {
+  for (final listName in listNames) {
+    xml = xml.replaceFirst('</$listName>', '$vendorElements</$listName>');
+  }
+  return xml;
+}
+
+/// A proxy on loopback that counts what reaches it and answers 502.
+///
+/// As overrides, it is the proxy every HttpClient reading the environment
+/// is sent to, as `HTTP_PROXY=127.0.0.1:<port>` would do.
+class RecordingProxy extends HttpOverrides {
+  final HttpServer _server;
+  var requests = 0;
+
+  RecordingProxy._(this._server) {
+    _server.listen((request) {
+      requests++;
+      request.response.statusCode = HttpStatus.badGateway;
+      request.response.close();
+    });
+  }
+
+  static Future<RecordingProxy> start() async =>
+      RecordingProxy._(await HttpServer.bind(InternetAddress.loopbackIPv4, 0));
+
+  @override
+  String findProxyFromEnvironment(Uri url, Map<String, String>? environment) =>
+      'PROXY 127.0.0.1:${_server.port}';
+
+  Future<void> close() => _server.close(force: true);
+}
