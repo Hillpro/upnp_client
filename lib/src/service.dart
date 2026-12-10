@@ -254,11 +254,12 @@ class Service {
       builder.buildDocument().rootElement,
     );
 
-    // Looked up by namespace, then by local name (see getElementAnyNs).
-    // UDA 1.1 §3.2.2 requires the device to echo the request namespace, so a `...:1` request should come back in
-    // `...:1` - but a device that answers in another version of its own service
-    // type is still answering, and dropping the out arguments over it would
-    // undo the version-independent matching.
+    // Not by namespace alone (see getElementAnyNs for the order). UDA 1.1
+    // §3.2.2 requires the device to echo the request namespace, so a `...:1`
+    // request should come back in `...:1` - but a device that answers in
+    // another version of its own service type is still answering, and
+    // dropping the out arguments over it would undo the version-independent
+    // matching.
     final XmlElement? respEl = respXml.getElementAnyNs(
       '${name}Response',
       namespace: type!,

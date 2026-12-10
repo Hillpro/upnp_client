@@ -3,8 +3,8 @@ import 'package:xml/xml.dart';
 extension XmlElementUtils on XmlElement {
   /// Builds a [T] from each `<itemName>` child of the `<listName>` child.
   ///
-  /// UDA 1.1 §2.3: control points MUST ignore unknown elements, so only
-  /// children named [itemName] as written are built, and a vendor's
+  /// UDA 1.1 §2.3 and §2.5: control points MUST ignore unknown elements, so
+  /// only children named [itemName] as written are built, and a vendor's
   /// `<v:service>` is skipped.
   List<T> loadList<T>(
     String listName,
