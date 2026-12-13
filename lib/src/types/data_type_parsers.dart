@@ -21,13 +21,18 @@ bool? tryParseUpnpBool(String? value) => switch (value?.toLowerCase()) {
   _ => null,
 };
 
+/// The largest `ui2` and `ui4`, unsigned two- and four-byte integers
+/// (UDA 1.1 §2.5).
+const maxUi2 = 0xFFFF;
+const maxUi4 = 0xFFFFFFFF;
+
 /// Parses a `ui2`, which UDA 1.1 §2.5 defines as an unsigned two-byte integer.
 ///
 /// Returns null when the value is absent, not an integer, or outside 0 to
 /// 65535 - a negative number is not a `ui2`, whatever the device meant by it.
 int? parseUpnpUi2(String? value) {
   final number = int.tryParse(value ?? '');
-  return number != null && number >= 0 && number <= 0xFFFF ? number : null;
+  return number != null && number >= 0 && number <= maxUi2 ? number : null;
 }
 
 /// Parses an `r8`, which UDA 1.1 §2.5 defines as an IEEE 64-bit double.

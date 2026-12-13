@@ -2,6 +2,17 @@
 
 All notable changes to this project will be documented in this file.
 
+## 1.9.0
+
+- **FIX**: `addPortMapping()` sends a zero lease to a `WANIPConnection:2` gateway as one week and refuses more, where it sent any value (WANIPConnection:2 §2.5.16.3)
+- **FIX**: `addPortMapping()` rounds a lease up to whole seconds, where 900 ms was sent as 0, a permanent mapping on version 1 (WANIPConnection:1 §2.2.14)
+- **FIX**: Out-of-range ports, table index and lease throw `RangeError` before sending, where they went to the gateway (WANIPConnection:1 §2.2)
+- **FIX**: `listPortMappings()` skips an entry the gateway refuses with 606, where one hidden entry failed the whole call (WANIPConnection:2 §2.5.14.3)
+- **INFO**: `deletePortMapping()` documents that a mapping already gone throws 714; only `getSpecificPortMappingEntry()` reads 714 as null
+- **INFO**: The WAN connection docs fix the status values, error code owners and spec citations, and note that a table changing mid-walk can skip an entry
+- **INFO**: `port_forward_example.dart` and `example.md` delete the mapping even when a step after the add throws
+
+
 ## 1.8.1
 
 - **FIX**: A search response with an invalid LOCATION port no longer ends the process. Any failed description fetch, an `Error` included, goes to `errors`

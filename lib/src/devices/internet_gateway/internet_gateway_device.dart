@@ -31,8 +31,8 @@ class InternetGatewayDevice extends Device {
   InternetGatewayDevice.fromXml(super.xml, [super.url, super.urlBase])
     : super.fromXml();
 
-  /// The WAN tiers beneath this gateway. Required, and IGD:1 §2.2 allows more
-  /// than one.
+  /// The WAN tiers beneath this gateway. Required by IGD:1 §2.2, and §1.2
+  /// allows more than one.
   List<WanDevice> get wanDevices => devices.whereType<WanDevice>().toList();
 
   /// The `Layer3Forwarding:1` service, if this gateway offers it (optional per

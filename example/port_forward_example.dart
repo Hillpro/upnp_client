@@ -39,29 +39,51 @@ Future<void> main(List<String> args) async {
   print('Mapping $port -> $internalClient:$port ...');
   await _addMapping(connection, port: port, internalClient: internalClient);
 
-  print('Port mapping table:');
-  for (final mapping in await connection.listPortMappings()) {
-    print(
-      '  ${mapping.protocol?.wireValue} ${mapping.externalPort}'
-      ' -> ${mapping.internalClient}:${mapping.internalPort}'
-      '  lease=${mapping.leaseDuration}'
-      '  ${mapping.description}',
-    );
+  try {
+    print('Port mapping table:');
+    for (final mapping in await connection.listPortMappings()) {
+      print(
+        '  ${mapping.protocol?.wireValue} ${mapping.externalPort}'
+        ' -> ${mapping.internalClient}:${mapping.internalPort}'
+        '  lease=${mapping.leaseDuration}'
+        '  ${mapping.description}',
+      );
+    }
+  } finally {
+    await _removeMapping(connection, port: port);
   }
+}
 
-  await connection.deletePortMapping(
-    externalPort: port,
-    protocol: PortMappingProtocol.tcp,
-  );
-  print('Mapping removed.');
+/// Deletes the mapping from a finally block, reporting rather than throwing so
+/// that a failure here never hides the error that sent the caller there.
+Future<void> _removeMapping(
+  WanConnectionService connection, {
+  required int port,
+}) async {
+  try {
+    await connection.deletePortMapping(
+      externalPort: port,
+      protocol: PortMappingProtocol.tcp,
+    );
+    print('Mapping removed.');
+  } on Exception catch (e) {
+    if (e is UPnPException &&
+        e.errorCode == WanConnectionError.noSuchEntryInArray) {
+      print('Mapping already gone; its lease may have run out.');
+    } else {
+      print('Could not remove the mapping ($e). Delete TCP $port by hand.');
+    }
+  }
 }
 
 /// Adds the mapping, retrying without a lease if the gateway refuses one.
 ///
 /// WANIPConnection:1 §2.4.16 warns that a gateway need not support timed
 /// leases, and plenty do not: they answer 725 OnlyPermanentLeasesSupported.
-/// A permanent mapping has to be deleted explicitly, so a program that relies
-/// on this should remove it on shutdown rather than leaving it behind.
+/// A WANIPConnection:2 gateway never does, since it has no permanent
+/// mappings. A permanent mapping has to be deleted explicitly, so a program
+/// that relies on this should remove it on shutdown rather than leaving it
+/// behind.
 Future<void> _addMapping(
   WanConnectionService connection, {
   required int port,

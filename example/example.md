@@ -55,17 +55,20 @@ await connection.addPortMapping(
   description: 'my app',
 );
 
-for (final mapping in await connection.listPortMappings()) {
-  print('${mapping.externalPort} -> ${mapping.internalClient}');
+try {
+  for (final mapping in await connection.listPortMappings()) {
+    print('${mapping.externalPort} -> ${mapping.internalClient}');
+  }
+} finally {
+  // Runs even when a step above throws, so the port is not left open.
+  await connection.deletePortMapping(
+    externalPort: 8080,
+    protocol: PortMappingProtocol.tcp,
+  );
 }
-
-await connection.deletePortMapping(
-  externalPort: 8080,
-  protocol: PortMappingProtocol.tcp,
-);
 ```
 
-Three things worth knowing before relying on this:
+Four things worth knowing before relying on this:
 
 - **`internalClient` is yours to supply.** The package will not guess which of
   your addresses to forward to. Note that Dart offers no local address for a
@@ -73,18 +76,24 @@ Three things worth knowing before relying on this:
   `port_forward_example.dart` matches the local interface sharing the longest
   address prefix with the gateway, which beats taking the first private address
   on a host that also has a VM bridge or VPN.
-- **Many gateways refuse timed leases**, answering
+- **Many version 1 gateways refuse timed leases**, answering
   `WanConnectionError.onlyPermanentLeasesSupported` (725). Retry with
   `Duration.zero` and delete the mapping yourself on shutdown. Zero is
-  permanent only on a version 1 service: a `WANIPConnection:2` gateway
-  grants its maximum lease instead, typically one week.
+  permanent only on a version 1 service. A `WANIPConnection:2` gateway has
+  no permanent mappings and takes leases of one second to one week, so
+  there `Duration.zero` is sent as one week and a longer lease throws
+  `RangeError`; renew the mapping before it expires.
+- **`listPortMappings()` lists what the gateway lets you see.** A
+  `WANIPConnection:2` gateway may refuse to show another host's mappings
+  (error 606); those entries are skipped.
 - **A conflicting port throws** `WanConnectionError.conflictInMappingEntry`
   (718) rather than stealing the mapping, because the port belongs to another
   host on the network.
 
 `WanIpConnectionService` and `WanPppConnectionService` share one action set, so
-match on the base `WanConnectionService` — which of the two a router exposes
-depends on how its modem attaches.
+match on the base `WanConnectionService`: which of the two a router exposes
+depends on whether its WAN connection is IP or PPP based, and it may expose
+both.
 
 ## Casting media (MediaRenderer)
 

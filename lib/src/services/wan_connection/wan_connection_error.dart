@@ -20,10 +20,10 @@
 /// ```
 ///
 /// Scoped to the port mapping and status actions [WanConnectionService] wraps.
-/// The connection-lifecycle codes 701 to 712, and PPP's 719, belong to
-/// `SetConnectionType`, `RequestConnection` and `ForceTermination`, which are
-/// not wrapped; reach those through `invokeAction` and read the code off the
-/// [UPnPException] directly.
+/// The connection-lifecycle codes 703 to 711 belong to `SetConnectionType`,
+/// `RequestConnection`, `RequestTermination` and `ForceTermination`, and 719
+/// to PPP's `ConfigureConnection`. None of these is wrapped; reach them
+/// through `invokeAction` and read the code off the [UPnPException] directly.
 ///
 /// All of these are worth knowing even against a v2 gateway. WANIPConnection:2
 /// retires four of them - [samePortValuesRequired], [onlyPermanentLeasesSupported],
