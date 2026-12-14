@@ -183,10 +183,11 @@ class SsdpSearch {
   }
 
   /// Binds a new socket for every channel whose socket has closed, one bind
-  /// per channel however many searches overlap.
+  /// per channel however many searches overlap. A channel a [stop] has
+  /// removed meanwhile is left closed.
   Future<void> _rebindClosedChannels() async {
     for (var channel in List.of(_channels)) {
-      if (channel.socket != null) continue;
+      if (channel.socket != null || !_channels.contains(channel)) continue;
       await (channel.rebinding ??= _rebind(
         channel,
       ).whenComplete(() => channel.rebinding = null));

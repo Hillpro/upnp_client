@@ -617,6 +617,37 @@ void main() {
       },
     );
 
+    test('a stop() during a rebind leaves the later channels closed', () async {
+      // Regression: the rebind went on to the next closed channel after the
+      // stop, and bound a socket that no stop() or dispose() could reach.
+      if (await skippedWithoutIpv6Loopback()) return;
+      // A fixed port, so the rebind takes it again rather than a new one.
+      final port = await freeUdpPort(InternetAddress.loopbackIPv6);
+      final rebinding = loopbackSearch();
+      addTearDown(rebinding.dispose);
+      await startOn(rebinding, [
+        InternetAddressType.IPv4,
+        InternetAddressType.IPv6,
+      ], port: port);
+      rebinding.searchSocket(InternetAddressType.IPv4)!.close();
+      rebinding.searchSocket(InternetAddressType.IPv6)!.close();
+      // dart:io reports the close on the socket's stream a moment later.
+      while (rebinding.searchSocket(InternetAddressType.IPv4) != null ||
+          rebinding.searchSocket(InternetAddressType.IPv6) != null) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+
+      final pending = rebinding.getDevices(
+        timeout: const Duration(milliseconds: 50),
+      );
+      rebinding.stop();
+      await pending;
+
+      final exclusive = await bindExclusive(InternetAddress.loopbackIPv6, port);
+      expect(exclusive, isNotNull, reason: 'port $port is still bound');
+      exclusive!.close();
+    });
+
     test('a stop() during a rebind silences its failure', () async {
       // Regression: a rebind that failed after stop() still reported.
       final port = await freeUdpPort(InternetAddress.loopbackIPv4);
