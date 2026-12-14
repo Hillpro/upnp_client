@@ -160,10 +160,15 @@ void main() {
       expect(info.currentTransportState, TransportState.pausedPlayback);
       expect(info.rawTransportState, 'Paused_Playback');
       expect(info.currentTransportStatus, TransportStatus.ok);
-      expect(
-        TransportSettings(playMode: 'direct_1', recQualityMode: null).playMode,
-        PlayMode.direct1,
+    });
+
+    test('TransportSettings matches a play mode in any casing', () {
+      final settings = TransportSettings(
+        playMode: 'direct_1',
+        recQualityMode: null,
       );
+      expect(settings.playMode, PlayMode.direct1);
+      expect(settings.rawPlayMode, 'direct_1');
     });
 
     test('TransportSettings keeps a vendor play mode', () {

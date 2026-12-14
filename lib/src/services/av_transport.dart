@@ -16,10 +16,10 @@ const _endOfMedia = 'END_OF_MEDIA';
 /// report for a counter it does not support.
 const _counterNotImplemented = maxI4;
 
-/// Whether [received] is the [standard] value, which is upper case, in any
-/// casing: UDA 1.1 §3.2.2 makes XML values not case sensitive.
+/// Whether [received] is the [standard] value in any casing: UDA 1.1 §3.2.2
+/// makes XML values not case sensitive.
 bool _isValue(String? received, String standard) =>
-    received?.toUpperCase() == standard;
+    received != null && equalsIgnoreAsciiCase(received, standard);
 
 String? _implementedOrNull(String? value) =>
     _isValue(value, _notImplemented) ? null : value;

@@ -3,10 +3,9 @@
 /// backslash.
 ///
 /// A backslash before any other character, or at the very end, is kept as it
-/// is, so a device that never escapes reads as before unless a literal
-/// backslash precedes a comma or another backslash. Entries are
-/// neither trimmed nor dropped when empty; that is the caller's choice, since
-/// §2.5.1.1 makes white space part of a non-numeric value.
+/// is. Entries are neither trimmed nor dropped when empty; that is the
+/// caller's choice, since §2.5.1.1 makes white space part of a non-numeric
+/// value.
 List<String> splitUpnpCsv(String csv) {
   final entries = <String>[];
   final entry = StringBuffer();
