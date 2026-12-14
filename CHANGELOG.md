@@ -18,6 +18,7 @@ All notable changes to this project will be documented in this file.
 - **FIX**: A failed `start()` closes every socket it opened, where they stayed bound, one of them out of reach of `stop()`
 - **FIX**: A `stop()` that lands while `start()` is binding also closes the sockets `start()` opens afterwards, where they stayed open
 - **FIX**: A socket bind that fails after `stop()` is not reported, where `start()` threw it
+- **FIX**: A socket error delivered after `stop()` is not reported, where `errors` still carried it
 - **FIX**: `stop()` and `dispose()` abandon description fetches in flight, where one stalled device kept the process alive up to 30 s
 - **FIX**: Descriptions and SCPDs written with a namespace prefix are read, where discovery dropped the device and `getDescription()` threw (UDA 1.1 §2.2)
 - **FIX**: Type, UDN and URL elements lose surrounding whitespace, where a padded `controlURL` broke every call and a padded `deviceType` lost the profile

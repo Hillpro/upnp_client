@@ -7,6 +7,7 @@ import 'package:collection/collection.dart';
 import 'package:upnp_client/src/device.dart';
 import 'package:upnp_client/src/utils/http_client.dart';
 import 'package:upnp_client/src/discovery/m_search.dart';
+import 'package:upnp_client/src/discovery/search_channel.dart';
 import 'package:upnp_client/src/discovery/ssdp.dart';
 import 'package:upnp_client/src/utils/xml_utils.dart';
 import 'package:xml/xml.dart';
@@ -29,12 +30,8 @@ class SsdpSearch {
 
   final SsdpFamily _ipv4;
   final SsdpFamily _ipv6;
-  final _channels = <_SearchChannel>[];
+  final _channels = <SearchChannel>[];
   final _fetchClients = <HttpClient>{};
-
-  /// How many times [stop] has run: [_bind] reads a change as a stop that
-  /// overtook it.
-  var _stopCount = 0;
   final _random = Random();
   final _devices = StreamController<Device>.broadcast();
   final _errors = StreamController<Never>.broadcast();
@@ -55,7 +52,7 @@ class SsdpSearch {
     required int multicastHops,
     required List<InternetAddressType> addressTypes,
   }) async {
-    final opened = <_SearchChannel>[];
+    final opened = <SearchChannel>[];
     final skipped = <AsyncError>[];
     void reportSkipped() {
       for (var skip in skipped) {
@@ -71,21 +68,31 @@ class SsdpSearch {
       };
       if (family == null) continue;
 
-      final channel = _SearchChannel(family, port, multicastHops);
-      try {
-        // stop() has closed what this call opened.
-        if (!await _bind(channel)) return;
-      } catch (error, stack) {
-        if (channel.optional) {
-          skipped.add(AsyncError(error, stack));
-          continue;
-        }
-        opened.forEach(_close);
-        reportSkipped();
-        rethrow;
-      }
-      opened.add(channel);
+      // Listed before it is bound, so a stop() during the bind closes it.
+      final channel = SearchChannel(
+        family,
+        port,
+        multicastHops,
+        onReadable: _receive,
+        onError: _emitError,
+      );
       _channels.add(channel);
+      final failure = await channel.ensureBound();
+      // stop() has closed what this call opened.
+      if (channel.closed) return;
+      if (failure == null) {
+        opened.add(channel);
+        continue;
+      }
+
+      _close(channel);
+      if (channel.optional) {
+        skipped.add(failure);
+        continue;
+      }
+      opened.forEach(_close);
+      reportSkipped();
+      Error.throwWithStackTrace(failure.error, failure.stackTrace);
     }
 
     if (skipped.isEmpty) return;
@@ -96,7 +103,6 @@ class SsdpSearch {
   }
 
   void stop() {
-    _stopCount++;
     List.of(_channels).forEach(_close);
 
     for (var client in _fetchClients) {
@@ -129,79 +135,23 @@ class SsdpSearch {
     if (!_errors.isClosed) _errors.addError(error, stack);
   }
 
-  void _close(_SearchChannel channel) {
-    channel.socket?.close();
-    channel.socket = null;
+  /// Ends [channel] for good. Every way one ends comes through here: a stop,
+  /// a failed start rolling back, an IPv6 family given up.
+  void _close(SearchChannel channel) {
+    channel.close();
     _channels.remove(channel);
   }
 
-  /// Binds [channel] and returns true, or returns false when a [stop] ran
-  /// during the bind: the new socket is then closed, and a failure dropped,
-  /// since the stop asked for quiet.
-  Future<bool> _bind(_SearchChannel channel) async {
-    final stopCountAtBind = _stopCount;
-    final RawDatagramSocket socket;
-    try {
-      socket = await RawDatagramSocket.bind(
-        channel.family.bindAddress,
-        channel.port,
-      );
-    } catch (_) {
-      if (_stopCount != stopCountAtBind) return false;
-      rethrow;
-    }
-    if (_stopCount != stopCountAtBind) {
-      socket.close();
-      return false;
-    }
-
-    try {
-      // UDA 1.1 §1.3.2: TTL SHOULD default to 2 and SHOULD be configurable.
-      socket.multicastHops = channel.multicastHops;
-    } catch (_) {
-      socket.close();
-      rethrow;
-    }
-    channel.socket = socket;
-
-    // dart:io closes a datagram socket after any error it reports.
-    void forget() {
-      if (channel.socket == socket) channel.socket = null;
-    }
-
-    socket.listen(
-      (event) {
-        if (event == RawSocketEvent.read) _receive(socket);
-      },
-      onError: (Object error, StackTrace stack) {
-        forget();
-        _emitError(error, stack);
-      },
-      onDone: forget,
-    );
-    return true;
-  }
-
-  /// Binds a new socket for every channel whose socket has closed, one bind
-  /// per channel however many searches overlap. A channel a [stop] has
-  /// removed meanwhile is left closed.
-  Future<void> _rebindClosedChannels() async {
-    for (var channel in List.of(_channels)) {
-      if (channel.socket != null || !_channels.contains(channel)) continue;
-      await (channel.rebinding ??= _rebind(
-        channel,
-      ).whenComplete(() => channel.rebinding = null));
-    }
-  }
-
+  /// Gives every channel its socket before a search: a new one where the
+  /// system closed it, and the one a [start] is still binding, waited for.
   /// An IPv6 channel that cannot be bound again is dropped, as [start] skips
   /// one.
-  Future<void> _rebind(_SearchChannel channel) async {
-    try {
-      await _bind(channel);
-    } catch (error, stack) {
-      if (channel.optional) _channels.remove(channel);
-      _emitError(error, stack);
+  Future<void> _ensureChannelsBound() async {
+    for (var channel in List.of(_channels)) {
+      final failure = await channel.ensureBound();
+      if (failure == null || channel.closed) continue;
+      if (channel.optional) _close(channel);
+      _emitError(failure.error, failure.stackTrace);
     }
   }
 
@@ -290,22 +240,31 @@ class SsdpSearch {
   }
 
   /// Sends the search on every open channel, those a [start] opens while it
-  /// runs included, and returns how many datagrams went out.
-  Future<int> _search(String searchTarget, int mx) async {
-    final searched = <_SearchChannel>{};
+  /// runs included, and reports one whose sockets refused every datagram.
+  Future<void> _search(String searchTarget, int mx) async {
+    final searched = <SearchChannel>{};
     var sent = 0;
     while (true) {
       final channel = _channels.firstWhereOrNull(
         (channel) => channel.socket != null && !searched.contains(channel),
       );
-      if (channel == null) return sent;
+      if (channel == null) break;
       searched.add(channel);
       sent += await _searchOn(channel, searchTarget, mx);
+    }
+
+    // Only the sockets searched on: one that closed has reported its own
+    // error, and one opened since was never offered a datagram.
+    if (sent == 0 && searched.any((channel) => channel.socket != null)) {
+      _emitError(
+        const SocketException('No M-SEARCH could be sent'),
+        StackTrace.current,
+      );
     }
   }
 
   Future<int> _searchOn(
-    _SearchChannel channel,
+    SearchChannel channel,
     String searchTarget,
     int mx,
   ) async {
@@ -329,7 +288,7 @@ class SsdpSearch {
 
   /// Sends [data], offering it again while the socket refuses it.
   Future<bool> _send(
-    _SearchChannel channel,
+    SearchChannel channel,
     List<int> data,
     SsdpTarget target,
   ) async {
@@ -350,18 +309,8 @@ class SsdpSearch {
 
     final sub = _devices.stream.listen(devices.add);
     try {
-      await _rebindClosedChannels();
-      final sent = await _search(
-        searchTarget ?? 'upnp:rootdevice',
-        mxFor(timeout),
-      );
-      // A socket that closed has reported its own error.
-      if (sent == 0 && _channels.any((channel) => channel.socket != null)) {
-        _emitError(
-          const SocketException('No M-SEARCH could be sent'),
-          StackTrace.current,
-        );
-      }
+      await _ensureChannelsBound();
+      await _search(searchTarget ?? 'upnp:rootdevice', mxFor(timeout));
       await Future.delayed(timeout);
     } finally {
       await sub.cancel();
@@ -369,25 +318,4 @@ class SsdpSearch {
 
     return devices.toList();
   }
-}
-
-/// One address family of a started search: what [SsdpSearch.start] was
-/// asked for, kept so a socket the system closed can be bound again.
-final class _SearchChannel {
-  _SearchChannel(this.family, this.port, this.multicastHops);
-
-  final SsdpFamily family;
-  final int port;
-  final int multicastHops;
-
-  /// Whether a bind failure skips this channel rather than failing the
-  /// search: IPv6 is optional for a control point (UDA 1.1 §A.2).
-  bool get optional => family.bindAddress.type == InternetAddressType.IPv6;
-
-  /// Null once the socket has closed.
-  RawDatagramSocket? socket;
-
-  /// The bind in progress after the socket closed, shared by overlapping
-  /// searches.
-  Future<void>? rebinding;
 }

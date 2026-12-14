@@ -120,6 +120,35 @@ Future<void> expectPortFree(InternetAddress address, int port) async {
   exclusive?.close();
 }
 
+/// Closes [search]'s socket for [type] and waits until the search has seen
+/// it: dart:io reports the close on the socket's stream a moment later.
+Future<void> closeSocket(SsdpSearch search, InternetAddressType type) async {
+  search.searchSocket(type)!.close();
+  for (var attempt = 0; attempt < 200; attempt++) {
+    if (search.searchSocket(type) == null) return;
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+  }
+  fail('the search still holds the socket 2 s after it closed');
+}
+
+/// The errors [search] reports from this call on.
+List<Object> errorsOf(SsdpSearch search) {
+  final errors = <Object>[];
+  search.errors.listen(null, onError: errors.add);
+  return errors;
+}
+
+/// Counts the HTTP clients created in the zone it is installed in.
+class CountingHttpOverrides extends HttpOverrides {
+  var clients = 0;
+
+  @override
+  HttpClient createHttpClient(SecurityContext? context) {
+    clients++;
+    return super.createHttpClient(context);
+  }
+}
+
 /// Makes dart:io close [search]'s socket on [loopback] with a send error,
 /// then takes its [port], so binding it again fails.
 Future<void> closeSocketAndTakeItsPort(
@@ -485,8 +514,7 @@ void main() {
     test('binds a new socket after a failed send closed the old one', () async {
       // dart:io closes a datagram socket after any send error. Regression:
       // the closed socket was kept, and every later search sent nothing.
-      final errors = <Object>[];
-      search.errors.listen(null, onError: (Object e) => errors.add(e));
+      final errors = errorsOf(search);
 
       await search.getDevices(
         timeout: const Duration(milliseconds: 200),
@@ -499,6 +527,79 @@ void main() {
       await search.getDevices(timeout: const Duration(milliseconds: 200));
       expect(ssdpDevice.searches, hasLength(3));
     });
+
+    test('a socket bound again keeps the zone of start()', () async {
+      // Regression: the new socket listened in the zone of the getDevices()
+      // call that bound it, so its description fetches lost the
+      // HttpOverrides start() ran under.
+      final overrides = CountingHttpOverrides();
+      search.dispose();
+      search = loopbackSearch();
+      await HttpOverrides.runWithHttpOverrides(
+        () => startOn(search, [InternetAddressType.IPv4]),
+        overrides,
+      );
+      await closeSocket(search, InternetAddressType.IPv4);
+      await search.getDevices(timeout: const Duration(milliseconds: 50));
+
+      await sendUntil(searchResponse(), search.devices.first);
+      expect(overrides.clients, greaterThan(0));
+    });
+
+    test(
+      'reports a failed rebind when start() ran in another error zone',
+      () async {
+        // The bind runs in the zone of start(), and a future's error does not
+        // cross into another error zone: a thrown failure would leave
+        // getDevices() waiting forever.
+        final port = await freeUdpPort(InternetAddress.loopbackIPv4);
+        final zoned = loopbackSearch();
+        addTearDown(zoned.dispose);
+        await runZonedGuarded(
+          () => startOn(zoned, [InternetAddressType.IPv4], port: port),
+          (error, stack) => fail('uncaught in the zone of start(): $error'),
+        );
+        await closeSocketAndTakeItsPort(
+          zoned,
+          InternetAddress.loopbackIPv4,
+          port,
+        );
+        final errors = errorsOf(zoned);
+
+        await zoned
+            .getDevices(timeout: const Duration(milliseconds: 50))
+            .timeout(
+              const Duration(seconds: 5),
+              onTimeout: () => fail('getDevices() never resumed'),
+            );
+        expect(errors, [isA<SocketException>()]);
+      },
+    );
+
+    test(
+      'keeps an IPv4 socket it cannot bind again, reporting it each search',
+      () async {
+        final port = await freeUdpPort(InternetAddress.loopbackIPv4);
+        final blocked = loopbackSearch();
+        addTearDown(blocked.dispose);
+        await startOn(blocked, [InternetAddressType.IPv4], port: port);
+        await closeSocketAndTakeItsPort(
+          blocked,
+          InternetAddress.loopbackIPv4,
+          port,
+        );
+        final errors = errorsOf(blocked);
+
+        // Two overlapping searches share one bind, so one report.
+        await Future.wait([
+          blocked.getDevices(timeout: const Duration(milliseconds: 50)),
+          blocked.getDevices(timeout: const Duration(milliseconds: 50)),
+        ]);
+        expect(errors, [isA<SocketException>()]);
+        await blocked.getDevices(timeout: const Duration(milliseconds: 50));
+        expect(errors, hasLength(2), reason: 'kept, so reported again');
+      },
+    );
 
     test(
       'drops an IPv6 socket it cannot bind again, reporting it once',
@@ -516,10 +617,9 @@ void main() {
           InternetAddress.loopbackIPv6,
           port,
         );
-        final errors = <Object>[];
-        ipv6Only.errors.listen(null, onError: (Object e) => errors.add(e));
+        final errors = errorsOf(ipv6Only);
 
-        // Two overlapping searches share one rebind, so one report.
+        // Overlapping searches still give one report.
         await Future.wait([
           ipv6Only.getDevices(timeout: const Duration(milliseconds: 50)),
           ipv6Only.getDevices(timeout: const Duration(milliseconds: 50)),
@@ -618,6 +718,24 @@ void main() {
       },
     );
 
+    test('a getDevices() during start() searches on what it binds', () async {
+      // start() lists a channel before its bind completes, so the search
+      // waits for that bind: a second one would leave a socket nothing closes.
+      final port = await freeUdpPort(InternetAddress.loopbackIPv4);
+      final starting = loopbackSearch();
+      addTearDown(starting.dispose);
+      final errors = errorsOf(starting);
+
+      final started = startOn(starting, [InternetAddressType.IPv4], port: port);
+      await starting.getDevices(timeout: const Duration(milliseconds: 200));
+      await started;
+
+      expect(errors, isEmpty);
+      expect(ssdpDevice.searches, hasLength(3));
+      starting.stop();
+      await expectPortFree(InternetAddress.loopbackIPv4, port);
+    });
+
     test('a stop() during a rebind leaves the later channels closed', () async {
       // Regression: the rebind went on to the next closed channel after the
       // stop, and bound a socket that no stop() or dispose() could reach.
@@ -630,13 +748,8 @@ void main() {
         InternetAddressType.IPv4,
         InternetAddressType.IPv6,
       ], port: port);
-      rebinding.searchSocket(InternetAddressType.IPv4)!.close();
-      rebinding.searchSocket(InternetAddressType.IPv6)!.close();
-      // dart:io reports the close on the socket's stream a moment later.
-      while (rebinding.searchSocket(InternetAddressType.IPv4) != null ||
-          rebinding.searchSocket(InternetAddressType.IPv6) != null) {
-        await Future<void>.delayed(const Duration(milliseconds: 10));
-      }
+      await closeSocket(rebinding, InternetAddressType.IPv4);
+      await closeSocket(rebinding, InternetAddressType.IPv6);
 
       final pending = rebinding.getDevices(
         timeout: const Duration(milliseconds: 50),
@@ -658,14 +771,26 @@ void main() {
         InternetAddress.loopbackIPv4,
         port,
       );
-      final errors = <Object>[];
-      rebinding.errors.listen(null, onError: errors.add);
+      final errors = errorsOf(rebinding);
 
       final pending = rebinding.getDevices(
         timeout: const Duration(milliseconds: 50),
       );
       rebinding.stop();
       await pending;
+      expect(errors, isEmpty);
+    });
+
+    test('a stop() silences a socket error not yet delivered', () async {
+      // Regression: dart:io delivers a send error a moment after the send,
+      // and one that a stop() overtook was still reported.
+      final errors = errorsOf(search);
+      search
+          .searchSocket(InternetAddressType.IPv4)!
+          .send(List.filled(70000, 0), InternetAddress.loopbackIPv4, 9);
+      search.stop();
+
+      await Future<void>.delayed(const Duration(milliseconds: 100));
       expect(errors, isEmpty);
     });
 
@@ -745,6 +870,37 @@ void main() {
       expect(failing.searchSocket(InternetAddressType.IPv6), isNull);
     });
 
+    test(
+      'a search that ran before a socket opened does not blame it',
+      () async {
+        // Regression: a getDevices() overlapping start() found no socket yet,
+        // sent nothing, then reported the one opened since as refusing it all.
+        final late = SsdpSearch(
+          ipv4: (bindAddress: InternetAddress.loopbackIPv4, targets: []),
+          ipv6: (bindAddress: unboundIpv6, targets: []),
+        );
+        addTearDown(late.dispose);
+        final errors = errorsOf(late);
+        final nothingSent = isA<SocketException>().having(
+          (error) => error.message,
+          'message',
+          'No M-SEARCH could be sent',
+        );
+
+        final started = startOn(late, [
+          InternetAddressType.IPv6,
+          InternetAddressType.IPv4,
+        ]);
+        await late.getDevices(timeout: const Duration(milliseconds: 50));
+        await started;
+        expect(errors, [isNot(nothingSent)], reason: 'the IPv6 bind only');
+
+        // Searched on, the same socket has no target to send to.
+        await late.getDevices(timeout: const Duration(milliseconds: 50));
+        expect(errors, [isNot(nothingSent), nothingSent]);
+      },
+    );
+
     for (var (name, addressType) in [
       ('IPv4', InternetAddressType.IPv4),
       ('IPv6', InternetAddressType.IPv6),
@@ -756,8 +912,7 @@ void main() {
           ipv6: (bindAddress: unboundIpv6, targets: []),
         );
         addTearDown(unbindable.dispose);
-        final errors = <Object>[];
-        unbindable.errors.listen(null, onError: errors.add);
+        final errors = errorsOf(unbindable);
 
         final starting = startOn(unbindable, [addressType]);
         unbindable.stop();

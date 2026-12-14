@@ -47,6 +47,9 @@ class DeviceDiscoverer {
   /// already attached, and skipped. Any other failure, or an IPv6 one when
   /// this call set up nothing else, closes what this call opened and throws.
   ///
+  /// The description of each device that answers is fetched in the zone of
+  /// this call, so under its `HttpOverrides`, not those of a [getDevices].
+  ///
   /// [multicastHops] is handed to the operating system unchecked; a value it
   /// refuses throws its error.
   Future<void> start({
@@ -64,8 +67,9 @@ class DeviceDiscoverer {
   /// Closes all udp sockets, those a [start] still in progress opens
   /// included, and abandons the description fetches still in flight: their
   /// devices are not emitted and their failures not reported. A socket bind
-  /// still in flight that then fails is not reported either, and a [start]
-  /// it was part of completes without throwing.
+  /// still in flight that then fails is not reported either, nor a socket
+  /// error delivered after this call, and a [start] the bind was part of
+  /// completes without throwing.
   void stop() => _search.stop();
 
   /// Disposes the Discoverer.
