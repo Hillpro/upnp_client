@@ -1,5 +1,5 @@
 import 'package:test/test.dart';
-import 'package:upnp_client/src/utils/m_search.dart';
+import 'package:upnp_client/src/discovery/m_search.dart';
 import 'package:upnp_client/src/utils/user_agent.dart';
 
 void main() {

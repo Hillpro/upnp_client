@@ -17,9 +17,11 @@ dart run example/media_cast_example.dart http://192.168.1.20:8000/song.mp3
 ## Discovery
 
 `getDevices` returns typed profiles, so a `MediaRenderer` or an
-`InternetGatewayDevice` arrives ready to use. Passing a search target means
-only devices of that type answer, which is faster and quieter than filtering
-afterwards — and the type enum produces the target for you.
+`InternetGatewayDevice` arrives ready to use. A search target asks only
+devices of that type to answer, and the type enum produces it for you. The
+list still holds every device seen during the wait, including answers to
+another search and devices that answer out of turn, so check each device's
+type before using it.
 
 ```dart
 final discoverer = DeviceDiscoverer();
@@ -30,7 +32,7 @@ final devices = await discoverer.getDevices(
 );
 discoverer.stop();
 
-for (final device in devices) {
+for (final device in devices.whereType<MediaRenderer>()) {
   print('${device.description?.friendlyName} (${device.runtimeType})');
 }
 ```

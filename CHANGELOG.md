@@ -11,6 +11,14 @@ All notable changes to this project will be documented in this file.
 - **FIX**: `getProtocolInfo()` and `getCurrentTransportActions()` keep an escaped comma inside its entry (ContentDirectory:1 §2.3.1, AVTransport:3 §4.1.2)
 - **FIX**: `getConnectionTypeInfo()` keeps an escaped comma inside a type, not split on it (WANIPConnection:2 §1.3.2.1)
 - **FIX**: `TransportInfo` and `TransportSettings` read a state, status or play mode in any casing, where another casing read as null (UDA 1.1 §3.2.2)
+- **FIX**: `getDevices()` binds a new socket after a failed send closed the old one, where every later search on that address family sent nothing
+- **FIX**: `getDevices()` offers an M-SEARCH copy the socket refuses again, where the copy was dropped (UDA 1.1 §1.3.2)
+- **FIX**: `getDevices()` also searches on a socket that `start()` opens while it is sending, where a `stop()` then `start()` left it unsearched
+- **FIX**: `start()` skips and reports an IPv6 socket it cannot set up, where it threw and left the IPv4 socket open (UDA 1.1 §A.2)
+- **FIX**: A failed `start()` closes every socket it opened, where they stayed bound, one of them out of reach of `stop()`
+- **FIX**: A `stop()` that lands while `start()` is binding also closes the sockets `start()` opens afterwards, where they stayed open
+- **FIX**: A socket bind that fails after `stop()` is not reported, where `start()` threw it and `errors` carried it
+- **FIX**: `stop()` and `dispose()` abandon description fetches in flight, where one stalled device kept the process alive up to 30 s
 - **FEAT**: `OrNull` getters on `PositionInfo` and `MediaInfo` read an unsupported time, duration or counter as null (AVTransport:1 §2.2.14 to §2.2.25)
 - **FEAT**: `PositionInfo.isEndOfMedia`, true where `AbsTime` is `END_OF_MEDIA` (AVTransport:1 §2.2.23)
 - **FEAT**: `TransportInfo` and `TransportSettings` gain `raw*` fields keeping a vendor-defined value the enums read as null (AVTransport:3 §5.2.2)
@@ -18,6 +26,7 @@ All notable changes to this project will be documented in this file.
 - **INFO**: The WAN connection docs fix the status values, error code owners and spec citations, and note that a table changing mid-walk can skip an entry
 - **INFO**: `port_forward_example.dart` and `example.md` delete the mapping even when a step after the add throws
 - **INFO**: `media_cast_example.dart` and `example.md` print the position through `relTimeOrNull`, not `NOT_IMPLEMENTED` as if it were one
+- **INFO**: `getDevices()` and `example.md` say the result holds every device seen during the wait, not only those answering its search target
 
 
 ## 1.8.1

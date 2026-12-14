@@ -197,8 +197,8 @@ void main() {
       final ppp = parseGateway(
         gatewayWith('urn:schemas-upnp-org:service:WANPPPConnection:1'),
       ).findService<WanConnectionService>();
-      expect(ppp, isA<WanConnectionService>());
-      expect(connection(), isA<WanConnectionService>());
+      expect(ppp, isA<WanPppConnectionService>());
+      expect(connection(), isA<WanIpConnectionService>());
     });
 
     test('a v2 gateway maps to the same type', () {
