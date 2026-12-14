@@ -21,6 +21,14 @@ int _nestingDepth(XmlElement device) => device.ancestorElements
     .where((ancestor) => ancestor.name.local == 'deviceList')
     .length;
 
+/// [text] with A to Z in lower case and every other character as it is.
+String _asciiLowerCase(String text) => text.replaceAllMapped(
+  _asciiUpperCaseLetter,
+  (letter) => letter[0]!.toLowerCase(),
+);
+
+final _asciiUpperCaseLetter = RegExp('[A-Z]');
+
 /// An UPnP device
 class Device {
   /// The xml element the properties of this object were initialized from
@@ -200,12 +208,15 @@ class Device {
   /// The kind tag keeps the two namespaces disjoint: §1.1.4 requires control
   /// points to accept malformed UUIDs, so a UDN may itself look like a URL.
   ///
-  /// The UUID is compared in any ASCII casing: §2.3 makes description values
-  /// case insensitive, and §1.1.4 spells hex digits either way.
+  /// The UUID is folded to lower case, so it compares in any ASCII casing:
+  /// §2.3 makes description values case insensitive, and §1.1.4 spells hex
+  /// digits either way.
   ({String kind, String value})? get _identity {
     // An empty UDN, or a bare "uuid:", names no device.
     final uuid = description?.uuid;
-    if (uuid != null && uuid.isNotEmpty) return (kind: 'uuid', value: uuid);
+    if (uuid != null && uuid.isNotEmpty) {
+      return (kind: 'uuid', value: _asciiLowerCase(uuid));
+    }
     final location = url;
     return location == null ? null : (kind: 'url', value: location);
   }
@@ -215,25 +226,11 @@ class Device {
     if (identical(this, other)) return true;
     if (other is! Device) return false;
     final identity = _identity;
-    final otherIdentity = other._identity;
-    if (identity == null || otherIdentity == null) return false;
-    return identity.kind == otherIdentity.kind &&
-        (identity.kind == 'uuid'
-            ? equalsIgnoreAsciiCase(identity.value, otherIdentity.value)
-            : identity.value == otherIdentity.value);
+    return identity != null && identity == other._identity;
   }
 
   @override
-  int get hashCode {
-    final identity = _identity;
-    if (identity == null) return null.hashCode;
-    return Object.hash(
-      identity.kind,
-      identity.kind == 'uuid'
-          ? hashIgnoreAsciiCase(identity.value)
-          : identity.value.hashCode,
-    );
-  }
+  int get hashCode => _identity.hashCode;
 }
 
 /// The general information about this UPnP device

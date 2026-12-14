@@ -216,6 +216,23 @@ void main() {
       expect(device.services, hasLength(1));
     });
 
+    test('reads an element that resets the default namespace', () {
+      // Regression: xml 6 reads `xmlns=""` as an empty URI, which was neither
+      // no namespace nor the parent's, so the element was skipped.
+      final device = Device.fromXml(
+        XmlDocument.parse(
+          '<device xmlns="urn:schemas-upnp-org:device-1-0">'
+          '<friendlyName xmlns="">Reset</friendlyName>'
+          '<serviceList><service xmlns="">'
+          '<serviceType>urn:schemas-upnp-org:service:AVTransport:1</serviceType>'
+          '</service></serviceList>'
+          '</device>',
+        ).rootElement,
+      );
+      expect(device.description!.friendlyName, 'Reset');
+      expect(device.services.single, isA<AvTransportService>());
+    });
+
     test('ignores a vendor element named like a UPnP one', () {
       final xml = XmlDocument.parse(
         '<device xmlns="urn:schemas-upnp-org:device-1-0">'

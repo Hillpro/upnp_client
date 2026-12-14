@@ -30,6 +30,7 @@ All notable changes to this project will be documented in this file.
 - **FIX**: Booleans from devices are read without surrounding whitespace, where a padded ` 1 ` read as false and `getMuteOrNull()` as null
 - **FIX**: Devices whose UDNs differ only in casing compare equal, where `getDevices()` kept both (UDA 1.1 §2.3)
 - **FIX**: A description with no `<device>` is reported on `errors`, where discovery dropped it silently, and one whose root is not `<root>` is refused (UDA 1.1 §2.3)
+- **FIX**: A description that is not well-formed XML is reported on `errors` as a `FormatException` naming its URL, where the error named no device
 - **FIX**: A description nesting more than 16 levels of embedded devices throws `FormatException`, where a deep enough one overflowed the stack
 - **FIX**: Description and SCPD constructors throw `FormatException` naming the wrong element, instead of an `Exception` carrying its whole XML
 - **FEAT**: `OrNull` getters on `PositionInfo` and `MediaInfo` read an unsupported time, duration or counter as null (AVTransport:1 §2.2.14 to §2.2.25)

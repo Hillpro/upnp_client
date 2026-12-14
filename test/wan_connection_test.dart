@@ -50,25 +50,6 @@ void main() {
 
   tearDown(() => server.close(force: true));
 
-  /// A SOAP fault carrying [errorCode], as a gateway returns with HTTP 500.
-  String soapFault(int errorCode) =>
-      '''
-<?xml version="1.0"?>
-<s:Envelope xmlns:s="$soapEnvelopeNs" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">
-  <s:Body>
-    <s:Fault>
-      <faultcode>s:Client</faultcode>
-      <faultstring>UPnPError</faultstring>
-      <detail>
-        <UPnPError xmlns="urn:schemas-upnp-org:control-1-0">
-          <errorCode>$errorCode</errorCode>
-          <errorDescription>Error $errorCode</errorDescription>
-        </UPnPError>
-      </detail>
-    </s:Fault>
-  </s:Body>
-</s:Envelope>''';
-
   /// Replies to the nth request with whatever [reply] returns for n.
   void replyByIndex(Reply Function(int index) reply) {
     var index = 0;

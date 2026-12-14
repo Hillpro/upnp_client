@@ -28,7 +28,11 @@ extension XmlElementUtils on XmlElement {
       childElements.where((child) {
         if (child.name.local != localName) return false;
         final namespace = child.name.namespaceUri;
-        if (namespace == null) return child.name.prefix == null;
+        // xml 6 reads the `xmlns=""` that resets a default namespace as an
+        // empty URI, xml 7 as none.
+        if (namespace == null || namespace.isEmpty) {
+          return child.name.prefix == null;
+        }
         return _descriptionNamespaces.contains(namespace) ||
             namespace == name.namespaceUri;
       });

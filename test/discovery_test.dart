@@ -330,18 +330,27 @@ void main() {
     );
   });
 
-  test('reports a description that is not a <root> with a <device>', () async {
-    // Regression: both were dropped without a trace. UDA 1.1 §2.3 makes
-    // <root> and <device> REQUIRED.
+  test('reports a description it cannot read, naming its location', () async {
+    // Regression: a document that is not a <root> with a <device>, both
+    // REQUIRED by UDA 1.1 §2.3, was dropped without a trace, and one that is
+    // not well-formed XML was reported without the URL it came from.
     for (final body in [
+      '<root><device></root>',
+      '',
       '<html><body>Setup page</body></html>',
       '<root xmlns="urn:schemas-upnp-org:device-1-0"><specVersion/></root>',
     ]) {
       descriptionBody = body;
       await expectLater(
         sendUntil(searchResponse(), search.errors.first),
-        throwsA(isA<FormatException>()),
-        reason: body,
+        throwsA(
+          isA<FormatException>().having(
+            (error) => error.message,
+            'message',
+            endsWith(' in the description at ${location()}'),
+          ),
+        ),
+        reason: 'body "$body"',
       );
     }
   });

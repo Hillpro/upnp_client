@@ -215,8 +215,8 @@ class SsdpSearch {
       );
     }
 
-    final rootElement = XmlDocument.parse(body).rootElement;
     try {
+      final rootElement = XmlDocument.parse(body).rootElement;
       // UDA 1.1 §2.3: <root> and its <device> are both REQUIRED, so a
       // document without them is reported rather than dropped.
       rootElement.expectName('root');

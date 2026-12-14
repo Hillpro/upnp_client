@@ -300,30 +300,6 @@ const scpdXml = '''
 </scpd>
 ''';
 
-/// A SOAP fault carrying a UPnPError, as returned with HTTP 500.
-///
-/// Its UPnPError children sit in the element's default namespace, as the
-/// UDA 1.1 §3.2.5 template prints them, where control-1-0.xsd, which has no
-/// elementFormDefault, wants them unqualified. Devices send both forms.
-const soapFaultXml = '''
-<?xml version="1.0"?>
-<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"
-            s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">
-  <s:Body>
-    <s:Fault>
-      <faultcode>s:Client</faultcode>
-      <faultstring>UPnPError</faultstring>
-      <detail>
-        <UPnPError xmlns="urn:schemas-upnp-org:control-1-0">
-          <errorCode>701</errorCode>
-          <errorDescription>Transition not available</errorDescription>
-        </UPnPError>
-      </detail>
-    </s:Fault>
-  </s:Body>
-</s:Envelope>
-''';
-
 const soapEnvelopeNs = 'http://schemas.xmlsoap.org/soap/envelope/';
 
 /// A SOAP envelope whose body is [inner].
@@ -333,6 +309,27 @@ String soapResponse(String inner) =>
 <s:Envelope xmlns:s="$soapEnvelopeNs" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">
   <s:Body>$inner</s:Body>
 </s:Envelope>''';
+
+/// A SOAP fault carrying a UPnPError with [errorCode], as returned with
+/// HTTP 500. [description] defaults to `Error <errorCode>`.
+///
+/// Its UPnPError children sit in the element's default namespace, as the
+/// UDA 1.1 §3.2.5 template prints them, where control-1-0.xsd, which has no
+/// elementFormDefault, wants them unqualified. Devices send both forms.
+String soapFault(int errorCode, [String? description]) => soapResponse('''
+<s:Fault>
+  <faultcode>s:Client</faultcode>
+  <faultstring>UPnPError</faultstring>
+  <detail>
+    <UPnPError xmlns="urn:schemas-upnp-org:control-1-0">
+      <errorCode>$errorCode</errorCode>
+      <errorDescription>${description ?? 'Error $errorCode'}</errorDescription>
+    </UPnPError>
+  </detail>
+</s:Fault>''');
+
+/// AVTransport's 701 fault, for a transition its current state does not allow.
+final soapFaultXml = soapFault(701, 'Transition not available');
 
 /// The `<Body>` of a SOAP [envelope].
 XmlElement bodyOf(String envelope) => XmlDocument.parse(
