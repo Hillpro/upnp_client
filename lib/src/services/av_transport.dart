@@ -223,8 +223,8 @@ class MediaInfo {
   });
 
   /// [mediaDuration] with `NOT_IMPLEMENTED` read as null. `00:00:00` passes
-  /// through: no media loaded, or on AVTransport:3 a duration the device can
-  /// never determine (AVTransport:3 §5.2.17).
+  /// through: no media loaded, or from AVTransport:2 on a duration the device
+  /// can never determine (AVTransport:2 §2.2.16, AVTransport:3 §5.2.17).
   String? get mediaDurationOrNull => _implementedOrNull(mediaDuration);
 
   @override
@@ -360,8 +360,8 @@ class PositionInfo {
        absCount = int.tryParse(absCount ?? '');
 
   /// [trackDuration] with `NOT_IMPLEMENTED` read as null. `00:00:00` passes
-  /// through, though on AVTransport:3 it may mean a duration the device can
-  /// never determine (AVTransport:3 §5.2.16).
+  /// through, though from AVTransport:2 on it may mean a duration the device
+  /// can never determine (AVTransport:2 §2.2.15, AVTransport:3 §5.2.16).
   String? get trackDurationOrNull => _implementedOrNull(trackDuration);
 
   /// [trackMetaData] with `NOT_IMPLEMENTED` read as null.
@@ -381,8 +381,9 @@ class PositionInfo {
   /// bounds a real relative count below it.
   int? get relCountOrNull => _countOrNull(relCount);
 
-  /// [absCount] with the `i4` maximum read as null. AVTransport:3 bounds a
-  /// real absolute count below it (AVTransport:3 §5.2.27); version 1 does not.
+  /// [absCount] with the `i4` maximum read as null. From AVTransport:2 on a
+  /// real absolute count is bounded below it (AVTransport:2 §2.2.26,
+  /// AVTransport:3 §5.2.27); version 1 does not bound it.
   int? get absCountOrNull => _countOrNull(absCount);
 
   @override

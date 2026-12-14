@@ -33,6 +33,7 @@ Source: `https://upnp.org/specs/arch/`, `https://upnp.org/specs/av/` and
 | `UPnP-arch-DeviceArchitecture-v1.0.pdf` | The predecessor. Kept for backward compatibility: it documents conventions that older devices on the network still use, several of which v1.1 deprecates but still requires clients to accept. |
 | `UPnP-arch-DeviceArchitecture-v2.0.pdf` | The later revision. Its most useful additions are around IPv6, in particular the multicast scopes in Annex A. Not the version this project targets. See the revision note below. |
 | `UPnP-av-AVTransport-v1-Service.pdf` | Playback transport control: play, pause, stop, seek, track navigation, transport state and settings. Includes the per-action argument tables, which are normative as to argument order. |
+| `UPnP-av-AVTransport-v2-Service.pdf` | The intermediate revision (September 30, 2008). Adds `GetMediaInfo_Ext`, DRM state and `GetStateVariables`/`SetStateVariables`, and is where several rules v3 repeats first appear: the `"00:00:00"` value for a duration that can never be determined (§2.2.15, §2.2.16), the `ui4` `AbsoluteCounterPosition` bounded to [0, 2147483646] with 2147483647 for an unsupported counter (§2.2.26), and §1.2.2 "Strings Embedded in Other Strings", the CSV escaping rule that `WANIPConnection:2` §1.3.2.1 cites by that number and title without containing it. |
 | `UPnP-av-AVTransport-v3-Service.pdf` | The current revision (March 31, 2013). Version-independent matching brings a v3 renderer through the v1 code path, so this is the action set such a device may actually offer: synchronised playback, server-side playlists, `GetStateVariables`/`SetStateVariables` and DRM state. Also settles the seek-unit spelling - see the note below. |
 | `UPnP-av-RenderingControl-v1-Service.pdf` | Rendering settings on a media renderer: volume, mute and the other per-channel controls. |
 | `UPnP-av-ConnectionManager-v1-Service.pdf` | Connection setup and capability negotiation between devices. Defines the `protocolInfo` grammar used to advertise supported formats. |
@@ -185,9 +186,6 @@ Two requirements the schema enforces that are easy to miss when reading the pros
 
 ## Deliberately not included
 
-- `UPnP-av-AVTransport-v2-Service.pdf` - the intermediate revision. v3 supersedes it and
-  keeps its additions, so v1 and v3 bracket the range a control point can meet. Add only
-  if a v2 renderer ever turns out to differ from v3 in a way that matters.
 - `didl-lite-v2.xsd` - the ContentDirectory:2 revision of DIDL-Lite. This project
   targets v1 (`metadata-1-0`); keeping both invites validating against the wrong one.
 - `avt-event-v1.xsd`, `rcs-event-v1.xsd`, `cds-event-v1.xsd` - the per-service
