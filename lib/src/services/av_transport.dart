@@ -1,6 +1,24 @@
-import 'package:collection/collection.dart';
 import 'package:upnp_client/src/service.dart';
+import 'package:upnp_client/src/types/data_type_parsers.dart';
+import 'package:upnp_client/src/utils/csv.dart';
 import 'package:upnp_client/src/utils/diagnostics.dart';
+
+/// What AVTransport:1 has a device report for a feature it lacks, in the
+/// string variables §2.2.4 to §2.2.23 name.
+const _notImplemented = 'NOT_IMPLEMENTED';
+
+/// What `AbsoluteTimePosition` reads on a device that cannot tell the time
+/// but knows it has reached the end (AVTransport:1 §2.2.23).
+const _endOfMedia = 'END_OF_MEDIA';
+
+/// The `i4` maximum, which AVTransport:1 §2.2.24 and §2.2.25 have a device
+/// report for a counter it does not support.
+const _counterNotImplemented = maxI4;
+
+String? _implementedOrNull(String? value) =>
+    isUpnpValue(value, _notImplemented) ? null : value;
+
+int? _countOrNull(int? count) => count == _counterNotImplemented ? null : count;
 
 /// An UPnP AVTransport service
 /// https://upnp.org/specs/av/UPnP-av-AVTransport-v1-Service.pdf
@@ -140,8 +158,9 @@ class AvTransportService extends Service {
   /// which a control point uses to enable or disable its own buttons.
   ///
   /// Entries are trimmed - AVTransport:1 §2.2.26 writes its own examples as
-  /// `"Play, Stop"`, a space after each comma - but not otherwise touched, so
-  /// the names arrive as the device spelled them.
+  /// `"Play, Stop"`, a space after each comma - and unescaped, since
+  /// AVTransport:3 types the list as CSV (§4.1.2), where `\,` is a comma
+  /// inside a name. Otherwise the names arrive as the device spelled them.
   ///
   /// Match case-insensitively, and do not assume the standard set: §2.2.26
   /// names `Play`, `Stop`, `Pause`, `Seek`, `Next`, `Previous` and `Record` in
@@ -152,23 +171,37 @@ class AvTransportService extends Service {
     final args = await invokeAction('GetCurrentTransportActions', {
       'InstanceID': instanceId,
     });
-    return (args['Actions'] ?? '')
-        .split(',')
+    return splitUpnpCsv(args['Actions'] ?? '')
         .map((action) => action.trim())
         .where((action) => action.isNotEmpty)
         .toList();
   }
 }
 
+/// Returned by `GetMediaInfo`. Section references are to AVTransport:1.
 class MediaInfo {
   final String? nrTracks;
+
+  /// `NOT_IMPLEMENTED` when unsupported (§2.2.15); see [mediaDurationOrNull].
   final String? mediaDuration;
+
   final String? currentURI;
+
+  /// `NOT_IMPLEMENTED` when the device does not support metadata (§2.2.19).
   final String? currentURIMetaData;
+
+  /// `NOT_IMPLEMENTED` when the device does not support a next URI (§2.2.20).
   final String? nextURI;
+
+  /// `NOT_IMPLEMENTED` when the device does not support metadata (§2.2.21).
   final String? nextURIMetaData;
+
   final String? playMedium;
+
+  /// `NOT_IMPLEMENTED` when the device does not record (§2.2.4).
   final String? recordMedium;
+
+  /// `NOT_IMPLEMENTED` when the device does not record (§2.2.9).
   final String? writeStatus;
 
   const MediaInfo({
@@ -182,6 +215,11 @@ class MediaInfo {
     required this.recordMedium,
     required this.writeStatus,
   });
+
+  /// [mediaDuration] with `NOT_IMPLEMENTED` read as null. `00:00:00` passes
+  /// through: no media loaded, or from AVTransport:2 on a duration the device
+  /// can never determine (AVTransport:2 §2.2.16, AVTransport:3 §5.2.17).
+  String? get mediaDurationOrNull => _implementedOrNull(mediaDuration);
 
   @override
   String toString() {
@@ -224,20 +262,44 @@ enum TransportStatus {
   final String value;
 }
 
+/// Returned by `GetTransportInfo`.
+///
+/// The enum fields match the device's value in any casing (UDA 1.1 §3.2.2)
+/// and are null both when the value is missing and when it is none of the
+/// standard ones. The raw fields keep what the device sent, to tell those
+/// apart.
 class TransportInfo {
+  /// AVTransport:3 allows vendor-defined states (§5.2.2); see
+  /// [rawTransportState].
   final TransportState? currentTransportState;
+
+  /// AVTransport:1 (§2.2.2) and AVTransport:3 (§5.2.3, Table 8) allow
+  /// vendor-defined values; see [rawTransportStatus].
   final TransportStatus? currentTransportStatus;
+
   final String? currentSpeed;
+
+  /// `CurrentTransportState` as the device sent it, or null when missing.
+  final String? rawTransportState;
+
+  /// `CurrentTransportStatus` as the device sent it, or null when missing.
+  final String? rawTransportStatus;
 
   TransportInfo({
     required String? currentTransportState,
     required String? currentTransportStatus,
     required this.currentSpeed,
-  }) : currentTransportState = TransportState.values.firstWhereOrNull(
-         (state) => state.value == currentTransportState,
+  }) : rawTransportState = currentTransportState,
+       rawTransportStatus = currentTransportStatus,
+       currentTransportState = parseUpnpEnum(
+         currentTransportState,
+         TransportState.values,
+         (state) => state.value,
        ),
-       currentTransportStatus = TransportStatus.values.firstWhereOrNull(
-         (status) => status.value == currentTransportStatus,
+       currentTransportStatus = parseUpnpEnum(
+         currentTransportStatus,
+         TransportStatus.values,
+         (status) => status.value,
        );
 
   @override
@@ -249,17 +311,37 @@ class TransportInfo {
     'currentTransportState': currentTransportState,
     'currentTransportStatus': currentTransportStatus,
     'currentSpeed': currentSpeed,
+    'rawTransportState': rawTransportState,
+    'rawTransportStatus': rawTransportStatus,
   };
 }
 
+/// Returned by `GetPositionInfo`. Section references are to AVTransport:1.
 class PositionInfo {
   final int? track;
+
+  /// `NOT_IMPLEMENTED` when unsupported (§2.2.14); see [trackDurationOrNull].
   final String? trackDuration;
+
+  /// `NOT_IMPLEMENTED` when unsupported (§2.2.16); see [trackMetaDataOrNull].
   final String? trackMetaData;
+
   final String? trackURI;
+
+  /// `NOT_IMPLEMENTED` when unsupported (§2.2.22); see [relTimeOrNull].
   final String? relTime;
+
+  /// `NOT_IMPLEMENTED` when unsupported, `END_OF_MEDIA` at the end of the
+  /// media on a device that cannot tell the time (§2.2.23); see
+  /// [absTimeOrNull] and [isEndOfMedia].
   final String? absTime;
+
+  /// The `i4` maximum, 2147483647, when unsupported (§2.2.24); see
+  /// [relCountOrNull].
   final int? relCount;
+
+  /// The `i4` maximum, 2147483647, when unsupported (§2.2.25); see
+  /// [absCountOrNull].
   final int? absCount;
 
   PositionInfo({
@@ -271,9 +353,36 @@ class PositionInfo {
     required this.absTime,
     required String? relCount,
     required String? absCount,
-  }) : track = int.tryParse(track ?? ''),
-       relCount = int.tryParse(relCount ?? ''),
-       absCount = int.tryParse(absCount ?? '');
+  }) : track = parseUpnpUi4(track),
+       relCount = parseUpnpI4(relCount),
+       absCount = parseUpnpI4(absCount);
+
+  /// [trackDuration] with `NOT_IMPLEMENTED` read as null. `00:00:00` passes
+  /// through, though from AVTransport:2 on it may mean a duration the device
+  /// can never determine (AVTransport:2 §2.2.15, AVTransport:3 §5.2.16).
+  String? get trackDurationOrNull => _implementedOrNull(trackDuration);
+
+  /// [trackMetaData] with `NOT_IMPLEMENTED` read as null.
+  String? get trackMetaDataOrNull => _implementedOrNull(trackMetaData);
+
+  /// [relTime] with `NOT_IMPLEMENTED` read as null.
+  String? get relTimeOrNull => _implementedOrNull(relTime);
+
+  /// [absTime] with `NOT_IMPLEMENTED` and `END_OF_MEDIA` read as null.
+  String? get absTimeOrNull =>
+      isEndOfMedia ? null : _implementedOrNull(absTime);
+
+  /// Whether [absTime] is `END_OF_MEDIA`.
+  bool get isEndOfMedia => isUpnpValue(absTime, _endOfMedia);
+
+  /// [relCount] with the `i4` maximum read as null, although no version
+  /// bounds a real relative count below it.
+  int? get relCountOrNull => _countOrNull(relCount);
+
+  /// [absCount] with the `i4` maximum read as null. From AVTransport:2 on a
+  /// real absolute count is bounded below it (AVTransport:2 §2.2.26,
+  /// AVTransport:3 §5.2.27); version 1 does not bound it.
+  int? get absCountOrNull => _countOrNull(absCount);
 
   @override
   String toString() {
@@ -292,9 +401,15 @@ class PositionInfo {
   };
 }
 
+/// Returned by `GetDeviceCapabilities`. Section references are to
+/// AVTransport:1.
 class DeviceCapabilities {
   final String? playMedia;
+
+  /// `NOT_IMPLEMENTED` when the device does not record (§2.2.6).
   final String? recMedia;
+
+  /// `NOT_IMPLEMENTED` when the device does not record (§2.2.11).
   final String? recQualityModes;
 
   const DeviceCapabilities({
@@ -315,14 +430,23 @@ class DeviceCapabilities {
   };
 }
 
+/// Returned by `GetTransportSettings`.
 class TransportSettings {
+  /// Null when missing or not a standard mode, matched in any casing (UDA 1.1
+  /// §3.2.2). AVTransport:3 allows vendor-defined modes (Table 11); see
+  /// [rawPlayMode].
   final PlayMode? playMode;
+
+  /// `NOT_IMPLEMENTED` when the device does not record (AVTransport:1
+  /// §2.2.10).
   final String? recQualityMode;
 
+  /// `PlayMode` as the device sent it, or null when missing.
+  final String? rawPlayMode;
+
   TransportSettings({required String? playMode, required this.recQualityMode})
-    : playMode = PlayMode.values.firstWhereOrNull(
-        (mode) => mode.value == playMode,
-      );
+    : rawPlayMode = playMode,
+      playMode = parseUpnpEnum(playMode, PlayMode.values, (mode) => mode.value);
 
   @override
   String toString() {
@@ -332,6 +456,7 @@ class TransportSettings {
   Map<String, dynamic> describeFields() => {
     'playMode': playMode,
     'recQualityMode': recQualityMode,
+    'rawPlayMode': rawPlayMode,
   };
 }
 

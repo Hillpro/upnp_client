@@ -73,6 +73,14 @@ void main() {
       expect(UpnpDeviceType.tryParse(null), isNull);
     });
 
+    // UDA 1.1 §2.3: description values are not case sensitive.
+    test('matches a type URN in any casing', () {
+      expect(
+        UpnpDeviceType.tryParse('URN:Schemas-UPnP-Org:Device:mediarenderer:2'),
+        UpnpDeviceType.mediaRenderer,
+      );
+    });
+
     test('does not match a service URN of the same name', () {
       expect(
         UpnpDeviceType.tryParse('urn:schemas-upnp-org:service:MediaRenderer:1'),
@@ -135,6 +143,13 @@ void main() {
           );
         }
       }
+    });
+
+    test('matches a type URN in any casing', () {
+      expect(
+        UpnpServiceType.tryParse('urn:schemas-upnp-org:service:AVTRANSPORT:1'),
+        UpnpServiceType.avTransport,
+      );
     });
 
     test('returns null for an unknown type', () {

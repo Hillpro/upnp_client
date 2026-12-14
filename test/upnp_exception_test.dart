@@ -1,21 +1,8 @@
-// Blanket suppression, tests only: this file reads XML through xml's
-// deprecated `namespace` argument (see pubspec.yaml). Safe to widen here
-// because it cannot hide this package's own deprecations, which report under
-// the separate `deprecated_member_use_from_same_package` name. lib/ keeps
-// line-level ignores, where an unrelated deprecation must still surface.
-// ignore_for_file: deprecated_member_use
-
 import 'package:test/test.dart';
 import 'package:upnp_client/upnp_client.dart';
 import 'package:xml/xml.dart';
 
 import 'fixtures.dart';
-
-const _soapNs = 'http://schemas.xmlsoap.org/soap/envelope/';
-
-XmlElement bodyOf(String envelope) => XmlDocument.parse(
-  envelope,
-).rootElement.getElement('Body', namespace: _soapNs)!;
 
 void main() {
   group('UPnPException.tryParseFromBody', () {
@@ -122,6 +109,9 @@ void main() {
         '<Body><Fault><detail><UPnPError/></detail></Fault></Body>',
         '<Body><Fault><detail><UPnPError>'
             '<errorCode>abc</errorCode></UPnPError></detail></Fault></Body>',
+        // errorCode is an xsd:int in control-1-0.xsd: no hexadecimal.
+        '<Body><Fault><detail><UPnPError>'
+            '<errorCode>0x2BD</errorCode></UPnPError></detail></Fault></Body>',
       ]) {
         expect(
           UPnPException.tryParseFromBody(XmlDocument.parse(xml).rootElement),

@@ -1,29 +1,21 @@
-import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
-import 'dart:math';
 
 import 'package:upnp_client/src/device.dart';
-import 'package:upnp_client/src/utils/http_client.dart';
-import 'package:upnp_client/src/utils/m_search.dart';
-import 'package:xml/xml.dart';
-
-const _descriptionTimeout = Duration(seconds: 30);
+import 'package:upnp_client/src/discovery/ssdp.dart';
+import 'package:upnp_client/src/discovery/ssdp_search.dart';
 
 /// [DeviceDiscoverer] uses Simple Service Discovery Protocol Based on UDP Multicast (SSDP) to issue searches and find UPnP devices and services.
 ///
 /// You can start the discoverer in either IPv4 or IPv6, or both.
 class DeviceDiscoverer {
-  final _sockets = <_SearchSocket>[];
-  final _devices = StreamController<Device>.broadcast();
-  final _errors = StreamController<Never>.broadcast();
+  final _search = SsdpSearch(ipv4: ipv4SearchFamily, ipv6: ipv6SearchFamily);
   static const _defaultAddressTypes = [
     InternetAddressType.IPv4,
     InternetAddressType.IPv6,
   ];
 
   /// A stream of discovered UPnP devices.
-  Stream<Device> get devices => _devices.stream;
+  Stream<Device> get devices => _search.devices;
 
   /// A stream of errors occurred during the discovery process.
   /// These errors are not fatal and will not stop the discovery process.
@@ -32,9 +24,15 @@ class DeviceDiscoverer {
   /// [Error] included, and nowhere else: an app that does not listen never
   /// sees it.
   ///
+  /// dart:io closes a search socket after a failed send. The error is
+  /// reported here and the next [getDevices] binds a new socket, on the same
+  /// port only if [start] was given one; an IPv6 socket that cannot be bound
+  /// again is reported once and dropped. A search whose open sockets refused
+  /// every datagram reports a [SocketException].
+  ///
   /// Typed `Never`: the stream carries error events only, so there is no data
   /// event for it to hold.
-  Stream<Never> get errors => _errors.stream;
+  Stream<Never> get errors => _search.errors;
 
   /// Starts the Discoverer.
   ///
@@ -43,198 +41,50 @@ class DeviceDiscoverer {
   /// By default, a socket will be created for every supported types.
   /// Currently, IP version 4 (IPv4), IP version 6 (IPv6) are supported, and
   /// any other type is skipped.
+  ///
+  /// IPv6 is optional for a control point (UDA 1.1 §A.2), so an IPv6
+  /// socket that cannot be set up is reported on [errors], to listeners
+  /// already attached, and skipped. Any other failure, or an IPv6 one when
+  /// this call set up nothing else, closes what this call opened and throws.
+  ///
+  /// The description of each device that answers is fetched in the zone of
+  /// this call, so under its `HttpOverrides`, not those of a [getDevices].
+  ///
+  /// [multicastHops] is handed to the operating system unchecked; a value it
+  /// refuses throws its error.
   Future<void> start({
     int port = 0,
     int multicastHops = 2,
     List<InternetAddressType> addressTypes = _defaultAddressTypes,
-  }) async {
-    for (var addressType in addressTypes) {
-      switch (addressType) {
-        case InternetAddressType.IPv4:
-          await _createSocket(
-            InternetAddress.anyIPv4,
-            _ipv4Targets,
-            port,
-            multicastHops,
-          );
-        case InternetAddressType.IPv6:
-          await _createSocket(
-            InternetAddress.anyIPv6,
-            _ipv6Targets,
-            port,
-            multicastHops,
-          );
-      }
-    }
-  }
+  }) => _search.start(
+    port: port,
+    multicastHops: multicastHops,
+    addressTypes: addressTypes,
+  );
 
   /// Stops the Discoverer.
   ///
-  /// Closes all udp sockets.
-  void stop() {
-    for (var searchSocket in _sockets) {
-      searchSocket.socket.close();
-    }
-    _sockets.clear();
-  }
+  /// Closes all udp sockets, those a [start] still in progress opens
+  /// included, and abandons the description fetches still in flight: their
+  /// devices are not emitted and their failures not reported. A socket bind
+  /// still in flight that then fails is not reported either, nor a socket
+  /// error delivered after this call, and a [start] the bind was part of
+  /// completes without throwing.
+  void stop() => _search.stop();
 
   /// Disposes the Discoverer.
   ///
   /// Stops discovery and closes all streams. After calling this,
   /// the discoverer cannot be reused.
-  void dispose() {
-    stop();
-    _devices.close();
-    _errors.close();
-  }
+  void dispose() => _search.dispose();
 
-  /// Emits [device] unless [dispose] has already closed the stream.
+  /// Searches for [searchTarget], `upnp:rootdevice` when null, and returns
+  /// the devices seen within [timeout].
   ///
-  /// The description fetch is not awaited, so it outlives a [dispose] that
-  /// lands while it is in flight. Adding then throws a `StateError` from a
-  /// future nobody holds, which reaches the zone as an unhandled error and
-  /// takes the isolate down. A disposed discoverer drops the event instead.
-  void _emitDevice(Device device) {
-    if (!_devices.isClosed) _devices.add(device);
-  }
-
-  /// Reports [error] unless [dispose] has already closed the stream.
-  ///
-  /// See [_emitDevice] for why the check is needed.
-  void _emitError(Object error, StackTrace stack) {
-    if (!_errors.isClosed) _errors.addError(error, stack);
-  }
-
-  Future<void> _createSocket(
-    InternetAddress bindAddress,
-    List<_MulticastTarget> targets,
-    int port,
-    int multicastHops,
-  ) async {
-    final socket = await RawDatagramSocket.bind(bindAddress, port);
-
-    // UDA 1.1 §1.3.2: TTL SHOULD default to 2 and SHOULD be configurable.
-    socket.multicastHops = multicastHops;
-    _sockets.add((socket: socket, targets: targets));
-
-    socket.listen((event) {
-      if (event == RawSocketEvent.read) {
-        final packet = socket.receive();
-        if (packet == null) return;
-
-        final List<String> headers;
-        try {
-          headers = utf8.decode(packet.data).split('\r\n');
-        } on FormatException catch (e, st) {
-          _emitError(e, st);
-          return;
-        }
-
-        // UDA 1.1 §1.3.3: status line is always first; only accept 200 OK responses.
-        if (!headers.first.contains('200 OK')) {
-          return;
-        }
-
-        // Nobody awaits this future, so whatever escapes it, an Error
-        // included, would be an unhandled error that ends the isolate.
-        _addDevice(headers).catchError(_emitError);
-      }
-    }, onError: _emitError);
-  }
-
-  Future<void> _addDevice(List<String> headers) async {
-    final locationHeader = headers.firstWhere(
-      (element) => element.toUpperCase().startsWith('LOCATION'),
-      orElse: () => '',
-    );
-
-    if (locationHeader.isEmpty) return;
-
-    final separatorIndex = locationHeader.indexOf(':');
-    if (separatorIndex == -1) return;
-    final location = locationHeader.substring(separatorIndex + 1).trim();
-
-    final locationUri = Uri.parse(location);
-
-    // UDA 1.1 §1.3.3: LOCATION must be a single absolute URL.
-    // Accept http and https; drop anything else (e.g. unknown schemes).
-    if (!{'http', 'https'}.contains(locationUri.scheme) ||
-        locationUri.host.isEmpty) {
-      return;
-    }
-
-    final httpClient = directHttpClient(connectionTimeout: _descriptionTimeout);
-    try {
-      // One deadline for the whole fetch. A device that sends headers and then
-      // stalls mid-body used to hold this future open forever, and one such
-      // device on the network was enough to leak a socket per search.
-      await _fetchDevice(
-        httpClient,
-        locationUri,
-        location,
-      ).timeout(_descriptionTimeout);
-    } finally {
-      // force, or the connection the timeout abandoned stays open: a plain
-      // close leaves active connections alone.
-      httpClient.close(force: true);
-    }
-  }
-
-  Future<void> _fetchDevice(
-    HttpClient httpClient,
-    Uri locationUri,
-    String location,
-  ) async {
-    final request = await httpClient.getUrl(locationUri);
-    final response = await request.close();
-    final body = await response.transform(utf8.decoder).join();
-
-    // UDA 1.1 §2.11 defines the description response as "200 OK";
-    // anything else is an error page rather than XML.
-    if (response.statusCode != 200) {
-      throw Exception(
-        'ERROR: Device description request failed with status '
-        '${response.statusCode}: $location',
-      );
-    }
-
-    final rootElement = XmlDocument.parse(body).rootElement;
-    final urlBase = rootElement.getElement('URLBase')?.innerText;
-    final deviceXml = rootElement.getElement('device');
-
-    if (deviceXml != null) {
-      _emitDevice(Device.fromXmlTyped(deviceXml, location, urlBase));
-    }
-  }
-
-  Future<void> _search(String searchTarget, int mx) async {
-    final random = Random();
-
-    // A copy: stop() or start() can change _sockets during the delays below.
-    for (var searchSocket in List.of(_sockets)) {
-      final (:socket, :targets) = searchSocket;
-      for (var target in targets) {
-        final data = utf8.encode(
-          mSearchRequest(host: target.host, searchTarget: searchTarget, mx: mx),
-        );
-
-        // UDA 1.1 §1.3.2: retransmit 3x with a random delay to avoid flooding.
-        for (var i = 0; i < 3; i++) {
-          if (!_sockets.contains(searchSocket)) return;
-          runZonedGuarded(
-            () => socket.send(data, target.address, 1900),
-            _emitError,
-          );
-          if (i < 2) {
-            await Future.delayed(Duration(milliseconds: random.nextInt(100)));
-          }
-        }
-      }
-    }
-  }
-
-  /// Search for UPnP devices matching [searchTarget]
-  /// for a given [timeout] time, then returns the list.
+  /// The list holds every device seen while the call waits, not only those
+  /// answering this search: the search target of a response is not checked,
+  /// so a device answering another search, or a non-conforming device, can be
+  /// in it. Check the type of each device before relying on it.
   ///
   /// The search's `MX` asks devices to answer within [timeout] less a second
   /// kept for fetching their descriptions, in whole seconds from one to
@@ -242,40 +92,5 @@ class DeviceDiscoverer {
   Future<List<Device>> getDevices({
     Duration timeout = const Duration(seconds: 5),
     String? searchTarget,
-  }) async {
-    final devices = <Device>{};
-
-    final sub = _devices.stream.listen(devices.add);
-    try {
-      await _search(searchTarget ?? 'upnp:rootdevice', mxFor(timeout));
-      await Future.delayed(timeout);
-    } finally {
-      await sub.cancel();
-    }
-
-    return devices.toList();
-  }
-
-  /// The multicast targets of an IPv4 search, per UPnP Device Architecture
-  /// 2.0 (section A.4.5): the single group 239.255.255.250:1900.
-  static final _ipv4Targets = <_MulticastTarget>[
-    (address: InternetAddress('239.255.255.250'), host: '239.255.255.250:1900'),
-  ];
-
-  /// The multicast targets of an IPv6 search, per the same section:
-  /// Link-Local scope FF02::C (mandatory) and Site-Local scope FF05::C (for
-  /// discovery across subnets).
-  static final _ipv6Targets = <_MulticastTarget>[
-    (address: InternetAddress('FF02::C'), host: '[FF02::C]:1900'),
-    (address: InternetAddress('FF05::C'), host: '[FF05::C]:1900'),
-  ];
+  }) => _search.getDevices(timeout: timeout, searchTarget: searchTarget);
 }
-
-typedef _MulticastTarget = ({InternetAddress address, String host});
-
-/// A bound socket and the multicast targets its searches go to, kept
-/// together so a search never has to work them out from the socket.
-typedef _SearchSocket = ({
-  RawDatagramSocket socket,
-  List<_MulticastTarget> targets,
-});

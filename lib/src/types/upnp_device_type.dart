@@ -41,10 +41,16 @@ enum UpnpDeviceType {
   /// as an SSDP search target names it.
   String urn([int version = 1]) => '$baseUrn$version';
 
-  /// The device type [urn] names, whatever its version, or null if it is not
-  /// one of these.
+  /// The device type [urn] names, whatever its version and in any ASCII
+  /// casing, or null if it is not one of these.
+  ///
+  /// UDA 1.1 §2.3 makes description values case insensitive, and
+  /// `<deviceType>` is not noted as an exception.
   static UpnpDeviceType? tryParse(String? urn) {
     final base = baseTypeUrn(urn);
-    return values.firstWhereOrNull((type) => type.baseUrn == base);
+    if (base == null) return null;
+    return values.firstWhereOrNull(
+      (type) => equalsIgnoreAsciiCase(type.baseUrn, base),
+    );
   }
 }

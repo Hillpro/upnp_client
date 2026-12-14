@@ -1,3 +1,5 @@
+import 'package:upnp_client/src/types/data_type_parsers.dart';
+
 /// Strips the trailing version from a UPnP device or service type URN.
 ///
 /// UDA 1.1 §1.3.2 - a control point must treat a device or service whose type
@@ -20,4 +22,11 @@
 ///
 /// The `UpnpDeviceType` and `UpnpServiceType` enums wrap this for the
 /// standard types; reach for it directly only when handling a vendor URN.
-String? baseTypeUrn(String? urn) => urn?.replaceFirst(RegExp(r':\d+$'), ':');
+String? baseTypeUrn(String? urn) => urn?.replaceFirst(_versionSuffix, ':');
+
+/// The trailing version of a UPnP device or service type URN, or 1 when [urn]
+/// is null or carries none.
+int typeUrnVersion(String? urn) =>
+    parseUpnpUi4(_versionSuffix.firstMatch(urn ?? '')?.group(1)) ?? 1;
+
+final _versionSuffix = RegExp(r':(\d+)$');

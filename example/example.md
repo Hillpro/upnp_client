@@ -17,9 +17,11 @@ dart run example/media_cast_example.dart http://192.168.1.20:8000/song.mp3
 ## Discovery
 
 `getDevices` returns typed profiles, so a `MediaRenderer` or an
-`InternetGatewayDevice` arrives ready to use. Passing a search target means
-only devices of that type answer, which is faster and quieter than filtering
-afterwards — and the type enum produces the target for you.
+`InternetGatewayDevice` arrives ready to use. A search target asks only
+devices of that type to answer, and the type enum produces it for you. The
+list still holds every device seen during the wait, including answers to
+another search and devices that answer out of turn, so check each device's
+type before using it.
 
 ```dart
 final discoverer = DeviceDiscoverer();
@@ -30,7 +32,7 @@ final devices = await discoverer.getDevices(
 );
 discoverer.stop();
 
-for (final device in devices) {
+for (final device in devices.whereType<MediaRenderer>()) {
   print('${device.description?.friendlyName} (${device.runtimeType})');
 }
 ```
@@ -55,17 +57,20 @@ await connection.addPortMapping(
   description: 'my app',
 );
 
-for (final mapping in await connection.listPortMappings()) {
-  print('${mapping.externalPort} -> ${mapping.internalClient}');
+try {
+  for (final mapping in await connection.listPortMappings()) {
+    print('${mapping.externalPort} -> ${mapping.internalClient}');
+  }
+} finally {
+  // Runs even when a step above throws, so the port is not left open.
+  await connection.deletePortMapping(
+    externalPort: 8080,
+    protocol: PortMappingProtocol.tcp,
+  );
 }
-
-await connection.deletePortMapping(
-  externalPort: 8080,
-  protocol: PortMappingProtocol.tcp,
-);
 ```
 
-Three things worth knowing before relying on this:
+Four things worth knowing before relying on this:
 
 - **`internalClient` is yours to supply.** The package will not guess which of
   your addresses to forward to. Note that Dart offers no local address for a
@@ -73,18 +78,24 @@ Three things worth knowing before relying on this:
   `port_forward_example.dart` matches the local interface sharing the longest
   address prefix with the gateway, which beats taking the first private address
   on a host that also has a VM bridge or VPN.
-- **Many gateways refuse timed leases**, answering
+- **Many version 1 gateways refuse timed leases**, answering
   `WanConnectionError.onlyPermanentLeasesSupported` (725). Retry with
   `Duration.zero` and delete the mapping yourself on shutdown. Zero is
-  permanent only on a version 1 service: a `WANIPConnection:2` gateway
-  grants its maximum lease instead, typically one week.
+  permanent only on a version 1 service. A `WANIPConnection:2` gateway has
+  no permanent mappings and takes leases of one second to one week, so
+  there `Duration.zero` is sent as one week and a longer lease throws
+  `RangeError`; renew the mapping before it expires.
+- **`listPortMappings()` lists what the gateway lets you see.** A
+  `WANIPConnection:2` gateway may refuse to show another host's mappings
+  (error 606); those entries are skipped.
 - **A conflicting port throws** `WanConnectionError.conflictInMappingEntry`
   (718) rather than stealing the mapping, because the port belongs to another
   host on the network.
 
 `WanIpConnectionService` and `WanPppConnectionService` share one action set, so
-match on the base `WanConnectionService` — which of the two a router exposes
-depends on how its modem attaches.
+match on the base `WanConnectionService`: which of the two a router exposes
+depends on whether its WAN connection is IP or PPP based, and it may expose
+both.
 
 ## Casting media (MediaRenderer)
 
@@ -109,7 +120,8 @@ await renderer.avTransport!.setAVTransportURI(track.uri, metadata: track.toXml()
 await renderer.avTransport!.play();
 
 await renderer.renderingControl!.setVolume(volume: 30);
-print(await renderer.avTransport!.getPositionInfo().then((p) => p.relTime));
+// Null when the renderer reports NOT_IMPLEMENTED instead of a position.
+print(await renderer.avTransport!.getPositionInfo().then((p) => p.relTimeOrNull));
 ```
 
 - **The URL must be reachable by the renderer**, not by you — a `localhost`

@@ -53,9 +53,15 @@ void main() {
       );
     });
 
+    test('dispatches a deviceType written in another casing', () {
+      expect(
+        parseType('urn:schemas-upnp-org:device:MEDIASERVER:1'),
+        isA<MediaServer>(),
+      );
+    });
+
     test('falls back to a plain Device for an unknown profile', () {
       final device = parseType('urn:acme-example:device:Toaster:1');
-      expect(device, isA<Device>());
       expect(device.runtimeType, Device);
     });
 

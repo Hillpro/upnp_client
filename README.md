@@ -26,7 +26,8 @@ Discovery only searches. It never listens for the `ssdp:alive` and
 between two searches goes unnoticed. Without eventing, the number of port
 mappings (`PortMappingNumberOfEntries`) is out of reach too, since no
 WANIPConnection action returns it: count the entries of `listPortMappings()`
-instead.
+instead. On a `WANIPConnection:2` gateway that holds only the entries it lets
+this control point see.
 
 ## Installation
 

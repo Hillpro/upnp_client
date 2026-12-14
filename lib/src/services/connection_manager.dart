@@ -1,4 +1,5 @@
 import 'package:upnp_client/src/service.dart';
+import 'package:upnp_client/src/utils/csv.dart';
 import 'package:upnp_client/src/utils/diagnostics.dart';
 
 /// An UPnP ConnectionManager service
@@ -24,12 +25,13 @@ class ConnectionManagerService extends Service {
   /// Parses a protocolInfo CSV, dropping entries that are not four
   /// colon-separated fields.
   ///
-  /// Entries are not trimmed. ConnectionManager:1 §2.2.2 declares these
-  /// `CSV (string)` and points at ContentDirectory:1 §2.5.1.1 for the type,
-  /// which states that whitespace before, after or interior to a non-numeric
-  /// value is part of the value.
+  /// ConnectionManager:1 §2.2.2 declares these `CSV (string)` and points at
+  /// ContentDirectory:1 for the type. Entries are therefore unescaped
+  /// (§2.3.1), so a comma inside a content format stays in its entry, and not
+  /// trimmed, since §2.5.1.1 states that whitespace before, after or interior
+  /// to a non-numeric value is part of the value.
   static List<ProtocolInfo> _parseProtocolInfoCsv(String? csv) =>
-      (csv?.split(',') ?? [])
+      splitUpnpCsv(csv ?? '')
           .where((entry) => entry.isNotEmpty)
           .map(ProtocolInfo.tryParse)
           .whereType<ProtocolInfo>()
@@ -93,6 +95,8 @@ class ProtocolInfo {
     return parsed;
   }
 
+  /// The entry unescaped, so it may hold a bare comma: escape `\` and `,`
+  /// before joining entries back into a CSV list.
   @override
   String toString() => '$protocol:$network:$contentFormat:$additionalInfo';
 }

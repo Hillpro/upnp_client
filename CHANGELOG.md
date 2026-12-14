@@ -2,6 +2,47 @@
 
 All notable changes to this project will be documented in this file.
 
+## 1.9.0
+
+- **FIX**: `addPortMapping()` sends a zero lease to a `WANIPConnection:2` gateway as one week and refuses more, where it sent any value (WANIPConnection:2 §2.5.16.3)
+- **FIX**: `addPortMapping()` rounds a lease up to whole seconds, where 900 ms was sent as 0, a permanent mapping on version 1 (WANIPConnection:1 §2.2.14)
+- **FIX**: Out-of-range ports, table index and lease throw `RangeError` before sending, where they went to the gateway (WANIPConnection:1 §2.2)
+- **FIX**: `listPortMappings()` skips an entry the gateway refuses with 606, where one hidden entry failed the whole call (WANIPConnection:2 §2.5.14.3)
+- **FIX**: `getProtocolInfo()` and `getCurrentTransportActions()` keep an escaped comma inside its entry (ContentDirectory:1 §2.3.1, AVTransport:3 §4.1.2)
+- **FIX**: `getConnectionTypeInfo()` keeps an escaped comma inside a type, not split on it (WANIPConnection:2 §1.3.2.1)
+- **FIX**: `TransportInfo` and `TransportSettings` read a state, status or play mode in any casing, where another casing read as null (UDA 1.1 §3.2.2)
+- **FIX**: `getDevices()` binds a new socket after a failed send closed the old one, where every later search on that address family sent nothing
+- **FIX**: `getDevices()` offers an M-SEARCH copy the socket refuses again, where the copy was dropped (UDA 1.1 §1.3.2)
+- **FIX**: `getDevices()` also searches on a socket that `start()` opens while it is sending, where a `stop()` then `start()` left it unsearched
+- **FIX**: `start()` skips and reports an IPv6 socket it cannot set up, where it threw and left the IPv4 socket open (UDA 1.1 §A.2)
+- **FIX**: A failed `start()` closes every socket it opened, where they stayed bound, one of them out of reach of `stop()`
+- **FIX**: A `stop()` that lands while `start()` is binding also closes the sockets `start()` opens afterwards, where they stayed open
+- **FIX**: A socket bind that fails after `stop()` is not reported, where `start()` threw it
+- **FIX**: A socket error delivered after `stop()` is not reported, where `errors` still carried it
+- **FIX**: `stop()` and `dispose()` abandon description fetches in flight, where one stalled device kept the process alive up to 30 s
+- **FIX**: Descriptions and SCPDs written with a namespace prefix are read, where discovery dropped the device and `getDescription()` threw (UDA 1.1 §2.2)
+- **FIX**: Type, UDN and URL elements lose surrounding whitespace, where a padded `controlURL` broke every call and a padded `deviceType` lost the profile
+- **FIX**: `Argument.direction` and `StateVariable.dataType` read a value in any casing or padding, where `IN` or `String` read as null (UDA 1.1 §2.5)
+- **FIX**: AVTransport values and `PortMappingProtocol.tryParse()` ignore surrounding whitespace, where a padded `PLAYING` or `TCP` read as null
+- **FIX**: `UpnpDeviceType.tryParse()` and `UpnpServiceType.tryParse()` match a type in any casing, so `fromXmlTyped` returns the typed profile (UDA 1.1 §2.3)
+- **FIX**: `DeviceDescription.uuid` strips the `uuid:` prefix in any casing, where `UUID:` was kept (UDA 1.1 §2.3)
+- **FIX**: Integers from devices are read as decimal within their UDA type, so `0x10`, an unsigned `+5` or port 65536 read as null, not as numbers (UDA 1.1 §2.5)
+- **FIX**: Booleans from devices are read without surrounding whitespace, where a padded ` 1 ` read as false and `getMuteOrNull()` as null
+- **FIX**: Devices whose UDNs differ only in casing compare equal, where `getDevices()` kept both (UDA 1.1 §2.3)
+- **FIX**: A description with no `<device>` is reported on `errors`, where discovery dropped it silently, and one whose root is not `<root>` is refused (UDA 1.1 §2.3)
+- **FIX**: A description that is not well-formed XML is reported on `errors` as a `FormatException` naming its URL, where the error named no device
+- **FIX**: A description nesting more than 16 levels of embedded devices throws `FormatException`, where a deep enough one overflowed the stack
+- **FIX**: Description and SCPD constructors throw `FormatException` naming the wrong element, instead of an `Exception` carrying its whole XML
+- **FEAT**: `OrNull` getters on `PositionInfo` and `MediaInfo` read an unsupported time, duration or counter as null (AVTransport:1 §2.2.14 to §2.2.25)
+- **FEAT**: `PositionInfo.isEndOfMedia`, true where `AbsTime` is `END_OF_MEDIA` (AVTransport:1 §2.2.23)
+- **FEAT**: `TransportInfo` and `TransportSettings` gain `raw*` fields keeping a vendor-defined value the enums read as null (AVTransport:3 §5.2.2)
+- **INFO**: `deletePortMapping()` documents that a mapping already gone throws 714; only `getSpecificPortMappingEntry()` reads 714 as null
+- **INFO**: The WAN connection docs fix the status values, error code owners and spec citations, and note that a table changing mid-walk can skip an entry
+- **INFO**: `port_forward_example.dart` and `example.md` delete the mapping even when a step after the add throws
+- **INFO**: `media_cast_example.dart` and `example.md` print the position through `relTimeOrNull`, not `NOT_IMPLEMENTED` as if it were one
+- **INFO**: `getDevices()` and `example.md` say the result holds every device seen during the wait, not only those answering its search target
+
+
 ## 1.8.1
 
 - **FIX**: A search response with an invalid LOCATION port no longer ends the process. Any failed description fetch, an `Error` included, goes to `errors`

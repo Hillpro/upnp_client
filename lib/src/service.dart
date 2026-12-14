@@ -1,6 +1,5 @@
 import 'dart:convert';
 import 'dart:io';
-import 'package:collection/collection.dart';
 import 'package:upnp_client/src/services/av_transport.dart';
 import 'package:upnp_client/src/services/connection_manager.dart';
 import 'package:upnp_client/src/services/rendering_control.dart';
@@ -55,45 +54,44 @@ class Service {
   /// The location for service eventing
   String? eventSubUrl;
 
-  static Service fromXmlTyped(Device device, XmlElement xml) {
-    if (xml.name.toString() != 'service') {
-      throw Exception('ERROR: Invalid Service XML!\n$xml');
-    }
+  /// Builds a [Service], returning the subclass matching its `serviceType`.
+  ///
+  /// Throws a [FormatException] when [xml] is not a `<service>` element.
+  static Service fromXmlTyped(Device device, XmlElement xml) =>
+      switch (UpnpServiceType.tryParse(xml.upnpUri('serviceType'))) {
+        UpnpServiceType.renderingControl => RenderingControlService.fromXml(
+          device,
+          xml,
+        ),
+        UpnpServiceType.connectionManager => ConnectionManagerService.fromXml(
+          device,
+          xml,
+        ),
+        UpnpServiceType.avTransport => AvTransportService.fromXml(device, xml),
+        UpnpServiceType.wanIpConnection => WanIpConnectionService.fromXml(
+          device,
+          xml,
+        ),
+        UpnpServiceType.wanPppConnection => WanPppConnectionService.fromXml(
+          device,
+          xml,
+        ),
+        _ => Service.fromXml(device, xml),
+      };
 
-    return switch (UpnpServiceType.tryParse(
-      xml.getElement('serviceType')?.innerText,
-    )) {
-      UpnpServiceType.renderingControl => RenderingControlService.fromXml(
-        device,
-        xml,
-      ),
-      UpnpServiceType.connectionManager => ConnectionManagerService.fromXml(
-        device,
-        xml,
-      ),
-      UpnpServiceType.avTransport => AvTransportService.fromXml(device, xml),
-      UpnpServiceType.wanIpConnection => WanIpConnectionService.fromXml(
-        device,
-        xml,
-      ),
-      UpnpServiceType.wanPppConnection => WanPppConnectionService.fromXml(
-        device,
-        xml,
-      ),
-      _ => Service.fromXml(device, xml),
-    };
-  }
-
+  /// Builds a plain [Service].
+  ///
+  /// Throws a [FormatException] when [xml] is not a `<service>` element. The
+  /// type, ID and URLs are `xsd:anyURI`, so their surrounding whitespace is
+  /// dropped.
   Service.fromXml(this.device, this.xml) {
-    if (xml.name.toString() != 'service') {
-      throw Exception('ERROR: Invalid Service XML!\n$xml');
-    }
+    xml.expectName('service');
 
-    type = xml.getElement('serviceType')?.innerText;
-    id = xml.getElement('serviceId')?.innerText;
-    url = xml.getElement('SCPDURL')?.innerText;
-    controlUrl = xml.getElement('controlURL')?.innerText;
-    eventSubUrl = xml.getElement('eventSubURL')?.innerText;
+    type = xml.upnpUri('serviceType');
+    id = xml.upnpUri('serviceId');
+    url = xml.upnpUri('SCPDURL');
+    controlUrl = xml.upnpUri('controlURL');
+    eventSubUrl = xml.upnpUri('eventSubURL');
   }
 
   Future<ServiceDescription> getDescription() async {
@@ -301,10 +299,9 @@ class ServiceDescription {
   /// The list of state variables provided by this service
   List<StateVariable> stateVariables = [];
 
+  /// Throws a [FormatException] when [xml] is not an `<scpd>` element.
   ServiceDescription.fromXml(this.service, this.xml) {
-    if (xml.name.toString() != 'scpd') {
-      throw Exception('ERROR: Invalid Service Description XML!\n$xml');
-    }
+    xml.expectName('scpd');
 
     actions = xml.loadList(
       'actionList',
@@ -352,6 +349,9 @@ class StateVariable {
   bool multicastAttribute = false;
 
   /// The data type of this state variable
+  ///
+  /// Null when `<dataType>` is absent or names no type UDA defines, in any
+  /// casing; [xml] keeps the text the device sent.
   DataType? dataType;
 
   /// The expected initial value of this state variable, as the device wrote it
@@ -369,12 +369,12 @@ class StateVariable {
   /// the rule fills both this and [allowedValues].
   AllowedValueRange? allowedValueRange;
 
+  /// Throws a [FormatException] when [xml] is not a `<stateVariable>`
+  /// element.
   StateVariable.fromXml(this.xml) {
-    if (xml.name.toString() != 'stateVariable') {
-      throw Exception('ERROR: Invalid State Variable XML!\n$xml');
-    }
+    xml.expectName('stateVariable');
 
-    name = xml.getElement('name')?.innerText;
+    name = xml.upnpText('name');
     // UDA 1.1 §2.5 - `sendEvents` is OPTIONAL and its default is "yes", so an
     // absent attribute means the variable IS evented; §4.4 says the same in
     // as many words. The normative text spells the values "yes"/"no" while
@@ -385,16 +385,14 @@ class StateVariable {
     );
     // Spelled both ways too, and the schema's default is "0".
     multicastAttribute = parseUpnpBool(xml.getAttribute('multicast') ?? 'no');
-    dataType = DataType.values.firstWhereOrNull(
-      (dt) => dt.value == xml.getElement('dataType')?.innerText,
-    );
-    defaultValue = xml.getElement('defaultValue')?.innerText;
+    dataType = xml.upnpEnum('dataType', DataType.values, (type) => type.value);
+    defaultValue = xml.upnpText('defaultValue');
     allowedValues = xml.loadList(
       'allowedValueList',
       'allowedValue',
       (xml) => xml.innerText,
     );
-    final range = xml.getElement('allowedValueRange');
+    final range = xml.upnpElement('allowedValueRange');
     allowedValueRange = range == null ? null : AllowedValueRange.fromXml(range);
   }
 
@@ -439,9 +437,9 @@ class AllowedValueRange {
   final double? step;
 
   AllowedValueRange.fromXml(XmlElement xml)
-    : minimum = parseUpnpR8(xml.getElement('minimum')?.innerText),
-      maximum = parseUpnpR8(xml.getElement('maximum')?.innerText),
-      step = parseUpnpR8(xml.getElement('step')?.innerText);
+    : minimum = parseUpnpR8(xml.upnpText('minimum')),
+      maximum = parseUpnpR8(xml.upnpText('maximum')),
+      step = parseUpnpR8(xml.upnpText('step'));
 
   @override
   String toString() => buildDescription(runtimeType, describeFields());

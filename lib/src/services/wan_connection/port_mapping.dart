@@ -61,9 +61,9 @@ class PortMapping {
     PortMappingProtocol? protocol,
   }) => PortMapping(
     remoteHost: remoteHost ?? args['NewRemoteHost'] ?? '',
-    externalPort: externalPort ?? int.tryParse(args['NewExternalPort'] ?? ''),
+    externalPort: externalPort ?? parseUpnpUi2(args['NewExternalPort']),
     protocol: protocol ?? PortMappingProtocol.tryParse(args['NewProtocol']),
-    internalPort: int.tryParse(args['NewInternalPort'] ?? ''),
+    internalPort: parseUpnpUi2(args['NewInternalPort']),
     internalClient: args['NewInternalClient'] ?? '',
     enabled: parseUpnpBool(args['NewEnabled']),
     description: args['NewPortMappingDescription'] ?? '',
