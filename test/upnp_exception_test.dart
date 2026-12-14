@@ -122,6 +122,9 @@ void main() {
         '<Body><Fault><detail><UPnPError/></detail></Fault></Body>',
         '<Body><Fault><detail><UPnPError>'
             '<errorCode>abc</errorCode></UPnPError></detail></Fault></Body>',
+        // errorCode is an xsd:int in control-1-0.xsd: no hexadecimal.
+        '<Body><Fault><detail><UPnPError>'
+            '<errorCode>0x2BD</errorCode></UPnPError></detail></Fault></Body>',
       ]) {
         expect(
           UPnPException.tryParseFromBody(XmlDocument.parse(xml).rootElement),

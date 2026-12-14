@@ -30,14 +30,6 @@ void main() {
   setUp(() => device = parseDevice());
 
   group('Service.fromXmlTyped', () {
-    test('rejects XML that is not a <service>', () {
-      final xml = XmlDocument.parse('<notService/>').rootElement;
-      expect(
-        () => Service.fromXmlTyped(device, xml),
-        throwsA(isA<Exception>()),
-      );
-    });
-
     test('returns the typed subclass for known service types', () {
       expect(device.services[0], isA<AvTransportService>());
       expect(device.services[1], isA<RenderingControlService>());
@@ -106,14 +98,6 @@ void main() {
     setUp(() {
       final scpd = XmlDocument.parse(scpdXml).rootElement;
       description = ServiceDescription.fromXml(device.services.first, scpd);
-    });
-
-    test('rejects XML that is not an <scpd>', () {
-      final xml = XmlDocument.parse('<notScpd/>').rootElement;
-      expect(
-        () => ServiceDescription.fromXml(device.services.first, xml),
-        throwsA(isA<Exception>()),
-      );
     });
 
     test('parses actions and their arguments in document order', () {
@@ -239,6 +223,93 @@ void main() {
       expect(sendEvents('sendEvents="YES"'), isTrue);
       expect(sendEvents('sendEvents="Yes"'), isTrue);
       expect(sendEvents('sendEvents="NO"'), isFalse);
+    });
+  });
+
+  group('SCPD element guards', () {
+    final notIt = XmlDocument.parse('<other/>').rootElement;
+
+    test('reject a foreign element as a FormatException', () {
+      for (final (name, build) in <(String, Object Function())>[
+        ('Service.fromXmlTyped', () => Service.fromXmlTyped(device, notIt)),
+        ('Service.fromXml', () => Service.fromXml(device, notIt)),
+        (
+          'ServiceDescription.fromXml',
+          () => ServiceDescription.fromXml(device.services.first, notIt),
+        ),
+        ('Action.fromXml', () => Action.fromXml(device.services.first, notIt)),
+        ('Argument.fromXml', () => Argument.fromXml(notIt)),
+        ('StateVariable.fromXml', () => StateVariable.fromXml(notIt)),
+      ]) {
+        expect(build, throwsA(isA<FormatException>()), reason: name);
+      }
+    });
+  });
+
+  group('SCPD forms', () {
+    // UDA 1.1 §2.2 leaves the prefix free, and service-1-0.xsd accepts both.
+    for (final (form, xml) in [
+      ('default namespace', scpdXml),
+      ('namespace prefix', withNamespacePrefix(scpdXml, 's')),
+    ]) {
+      test('reads every element of an SCPD with a $form', () {
+        final description = ServiceDescription.fromXml(
+          device.services.first,
+          XmlDocument.parse(xml).rootElement,
+        );
+        final arguments = description.actions.single.arguments;
+        expect(description.actions.single.name, 'SetVolume');
+        expect(arguments.map((a) => a.direction), [
+          Direction.in_,
+          Direction.out,
+        ]);
+        expect(arguments.last.isReturnValue, isTrue);
+        expect(arguments.last.relatedStateVariable, 'Volume');
+        final volume = description.stateVariables.first;
+        expect(volume.dataType, DataType.ui2);
+        expect(volume.defaultValue, '20');
+        expect(volume.allowedValueRange!.maximum, 60);
+        expect(description.stateVariables.last.allowedValues, [
+          'NORMAL',
+          'SHUFFLE',
+        ]);
+      });
+    }
+  });
+
+  group('direction and dataType values', () {
+    // UDA 1.1 §2.5: "values are not case sensitive except where noted", and
+    // neither element is noted.
+    Direction? direction(String text) => Argument.fromXml(
+      XmlDocument.parse(
+        '<argument><name>A</name><direction>$text</direction></argument>',
+      ).rootElement,
+    ).direction;
+
+    DataType? dataType(String children) =>
+        parseStateVariable(children: children).dataType;
+
+    test('read a direction in any casing and padding', () {
+      for (final text in ['in', 'IN', 'In', ' in ', '\n  in\n']) {
+        expect(direction(text), Direction.in_, reason: '"$text"');
+      }
+      expect(direction('OUT'), Direction.out);
+    });
+
+    test('read a dataType in any casing and padding', () {
+      expect(dataType('<dataType>String</dataType>'), DataType.string);
+      expect(dataType('<dataType> ui2 </dataType>'), DataType.ui2);
+      expect(
+        dataType('<dataType>DATETIME.TZ</dataType>'),
+        DataType.dateTime_tz,
+      );
+      expect(dataType('<dataType>Bin.Base64</dataType>'), DataType.bin_base64);
+    });
+
+    test('read an unknown value as null, as an absent one', () {
+      expect(direction('inout'), isNull);
+      expect(dataType('<dataType>int4</dataType>'), isNull);
+      expect(dataType(''), isNull);
     });
   });
 }

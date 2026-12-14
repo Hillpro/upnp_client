@@ -222,10 +222,39 @@ void main() {
       expect(PortMappingProtocol.tryParse('udp'), PortMappingProtocol.udp);
     });
 
+    test('parses a padded value from a device', () {
+      expect(PortMappingProtocol.tryParse(' TCP\n'), PortMappingProtocol.tcp);
+    });
+
     test('returns null for a value outside the allowed list', () {
       expect(PortMappingProtocol.tryParse('SCTP'), isNull);
       expect(PortMappingProtocol.tryParse(''), isNull);
       expect(PortMappingProtocol.tryParse(null), isNull);
+    });
+  });
+
+  // WANIPConnection:1 §3: both ports are ui2 and the lease a ui4.
+  group('PortMapping.fromArgs integers', () {
+    PortMapping mappingWith(String port, {String lease = '0'}) =>
+        PortMapping.fromArgs({
+          'NewExternalPort': port,
+          'NewInternalPort': port,
+          'NewLeaseDuration': lease,
+        });
+
+    test('read the ports as ui2, keeping the 0 wildcard', () {
+      expect(mappingWith('0').externalPort, 0);
+      expect(mappingWith(' 8080 ').internalPort, 8080);
+      for (final raw in ['65536', '-1', '0x1F', '+80']) {
+        final mapping = mappingWith(raw);
+        expect(mapping.externalPort, isNull, reason: raw);
+        expect(mapping.internalPort, isNull, reason: raw);
+      }
+    });
+
+    test('read the lease as ui4 seconds', () {
+      expect(mappingWith('1', lease: '0').leaseDuration, Duration.zero);
+      expect(mappingWith('1', lease: '-5').leaseDuration, isNull);
     });
   });
 

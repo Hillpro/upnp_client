@@ -1,3 +1,4 @@
+import 'package:upnp_client/src/types/data_type_parsers.dart';
 import 'package:upnp_client/src/utils/xml_utils.dart';
 import 'package:xml/xml.dart';
 
@@ -74,7 +75,7 @@ class UPnPException implements Exception {
     final codeText = upnpError
         .getElementAnyNs('errorCode', namespace: _controlNs)
         ?.innerText;
-    final code = codeText != null ? int.tryParse(codeText) : null;
+    final code = parseUpnpI4(codeText);
     if (code == null) return null;
 
     final description =

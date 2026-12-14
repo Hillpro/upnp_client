@@ -38,10 +38,16 @@ enum UpnpServiceType {
   /// as the `SOAPACTION` header names it.
   String urn([int version = 1]) => '$baseUrn$version';
 
-  /// The service type [urn] names, whatever its version, or null if it is not
-  /// one of these.
+  /// The service type [urn] names, whatever its version and in any ASCII
+  /// casing, or null if it is not one of these.
+  ///
+  /// UDA 1.1 §2.3 makes description values case insensitive, and
+  /// `<serviceType>` is not noted as an exception.
   static UpnpServiceType? tryParse(String? urn) {
     final base = baseTypeUrn(urn);
-    return values.firstWhereOrNull((type) => type.baseUrn == base);
+    if (base == null) return null;
+    return values.firstWhereOrNull(
+      (type) => equalsIgnoreAsciiCase(type.baseUrn, base),
+    );
   }
 }

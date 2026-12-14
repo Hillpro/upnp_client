@@ -2,6 +2,7 @@ import 'package:test/test.dart';
 import 'package:upnp_client/upnp_client.dart';
 
 PositionInfo positionWith({
+  String? track = '1',
   String? trackDuration = '0:03:30',
   String? trackMetaData = 'meta',
   String? relTime = '0:00:05',
@@ -9,7 +10,7 @@ PositionInfo positionWith({
   String? relCount = '5',
   String? absCount = '65',
 }) => PositionInfo(
-  track: '1',
+  track: track,
   trackDuration: trackDuration,
   trackMetaData: trackMetaData,
   trackURI: 'http://h/t.mp3',
@@ -32,6 +33,26 @@ MediaInfo mediaWith({String? mediaDuration}) => MediaInfo(
 );
 
 void main() {
+  // AVTransport:1 §3: CurrentTrack is a ui4, and both counters are i4.
+  group('PositionInfo integers', () {
+    test('read the track as a ui4', () {
+      expect(positionWith(track: ' 3 ').track, 3);
+      for (final raw in ['-1', '4294967296', '0x10', '+3']) {
+        expect(positionWith(track: raw).track, isNull, reason: raw);
+      }
+    });
+
+    test('read the counters as i4, keeping the not-supported maximum', () {
+      final position = positionWith(relCount: '-5', absCount: '2147483647');
+      expect(position.relCount, -5);
+      expect(position.absCount, 2147483647);
+      for (final raw in ['0x10', '2147483648']) {
+        expect(positionWith(relCount: raw).relCount, isNull, reason: raw);
+        expect(positionWith(absCount: raw).absCount, isNull, reason: raw);
+      }
+    });
+  });
+
   // AVTransport:1 §2.2.14 to §2.2.25: a device reports what it does not
   // support with NOT_IMPLEMENTED, END_OF_MEDIA or the i4 maximum.
   group('PositionInfo sentinels', () {
@@ -105,6 +126,15 @@ void main() {
       expect(position.isEndOfMedia, isTrue);
       expect(position.relTime, 'not_implemented');
     });
+
+    test('reads a padded sentinel', () {
+      final position = positionWith(
+        relTime: '\n  NOT_IMPLEMENTED\n',
+        absTime: ' END_OF_MEDIA ',
+      );
+      expect(position.relTimeOrNull, isNull);
+      expect(position.isEndOfMedia, isTrue);
+    });
   });
 
   group('MediaInfo.mediaDurationOrNull', () {
@@ -160,6 +190,21 @@ void main() {
       expect(info.currentTransportState, TransportState.pausedPlayback);
       expect(info.rawTransportState, 'Paused_Playback');
       expect(info.currentTransportStatus, TransportStatus.ok);
+    });
+
+    test('the enums match a padded value, the raw value keeps it', () {
+      final info = TransportInfo(
+        currentTransportState: '\n  PLAYING\n',
+        currentTransportStatus: ' OK ',
+        currentSpeed: '1',
+      );
+      expect(info.currentTransportState, TransportState.playing);
+      expect(info.rawTransportState, '\n  PLAYING\n');
+      expect(info.currentTransportStatus, TransportStatus.ok);
+      expect(
+        TransportSettings(playMode: ' NORMAL ', recQualityMode: null).playMode,
+        PlayMode.normal,
+      );
     });
 
     test('TransportSettings matches a play mode in any casing', () {

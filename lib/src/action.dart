@@ -1,4 +1,3 @@
-import 'package:collection/collection.dart';
 import 'package:upnp_client/src/service.dart';
 import 'package:upnp_client/src/utils/diagnostics.dart';
 import 'package:upnp_client/src/utils/xml_utils.dart';
@@ -18,12 +17,11 @@ class Action {
   /// The list of arguments of this action
   List<Argument> arguments = [];
 
+  /// Throws a [FormatException] when [xml] is not an `<action>` element.
   Action.fromXml(this.service, this.xml) {
-    if (xml.name.toString() != 'action') {
-      throw Exception('ERROR: Invalid Action XML!\n$xml');
-    }
+    xml.expectName('action');
 
-    name = xml.getElement('name')?.innerText;
+    name = xml.upnpText('name');
     arguments = xml.loadList('argumentList', 'argument', Argument.fromXml);
   }
 
@@ -45,6 +43,9 @@ class Argument {
   String? name;
 
   /// The direction of this argument
+  ///
+  /// Null when `<direction>` is absent or neither `in` nor `out`, in any
+  /// casing; [xml] keeps the text the device sent.
   Direction? direction;
 
   /// Whether this argument is the action's return value
@@ -56,18 +57,18 @@ class Argument {
   /// The name of the state variable related to this argument
   String? relatedStateVariable;
 
+  /// Throws a [FormatException] when [xml] is not an `<argument>` element.
   Argument.fromXml(this.xml) {
-    if (xml.name.toString() != 'argument') {
-      throw Exception('ERROR: Invalid Argument XML!\n$xml');
-    }
+    xml.expectName('argument');
 
-    name = xml.getElement('name')?.innerText;
-    direction = Direction.values.firstWhereOrNull(
-      (dir) => dir.value == xml.getElement('direction')?.innerText,
+    name = xml.upnpText('name');
+    direction = xml.upnpEnum(
+      'direction',
+      Direction.values,
+      (value) => value.value,
     );
-    isReturnValue = xml.getElement('retval') != null;
-    relatedStateVariable =
-        xml.getElement('relatedStateVariable')?.innerText ?? '';
+    isReturnValue = xml.upnpElement('retval') != null;
+    relatedStateVariable = xml.upnpText('relatedStateVariable') ?? '';
   }
 
   @override

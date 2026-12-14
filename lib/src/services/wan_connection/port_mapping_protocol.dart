@@ -14,12 +14,13 @@ enum PortMappingProtocol {
   /// would send lowercase, which is not a permitted value.
   final String wireValue;
 
-  /// Parses a protocol as reported by a gateway, ignoring case.
+  /// Parses a protocol as reported by a gateway, ignoring case and
+  /// surrounding whitespace.
   ///
   /// Returns null for any other value, which only a non-compliant device
   /// sends.
   static PortMappingProtocol? tryParse(String? value) =>
-      switch (value?.toUpperCase()) {
+      switch (value?.trim().toUpperCase()) {
         'TCP' => tcp,
         'UDP' => udp,
         _ => null,

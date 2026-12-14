@@ -272,6 +272,44 @@ void main() {
     expect((device as MediaRenderer).avTransport, isNotNull);
   });
 
+  test('emits a device whose description uses a namespace prefix', () async {
+    // Regression: a prefixed <d:root><d:device> was dropped with no error,
+    // although UDA 1.1 §2.2 leaves the prefix free and the schema accepts it.
+    descriptionBody = withNamespacePrefix(uda11DescriptionXml, 'd');
+    final device = await sendUntil(searchResponse(), search.devices.first);
+    expect(device, isA<MediaRenderer>());
+    expect(device.description!.friendlyName, 'Kitchen');
+    expect(device.urlBase, location());
+  });
+
+  test('reports a description nested past the depth limit', () async {
+    // Regression: about 2000 levels overflowed the stack and ended the
+    // process.
+    descriptionBody =
+        '<root xmlns="urn:schemas-upnp-org:device-1-0">'
+        '${nestedDevicesXml(3000)}</root>';
+    await expectLater(
+      sendUntil(searchResponse(), search.errors.first),
+      throwsA(isA<FormatException>()),
+    );
+  });
+
+  test('reports a description that is not a <root> with a <device>', () async {
+    // Regression: both were dropped without a trace. UDA 1.1 §2.3 makes
+    // <root> and <device> REQUIRED.
+    for (final body in [
+      '<html><body>Setup page</body></html>',
+      '<root xmlns="urn:schemas-upnp-org:device-1-0"><specVersion/></root>',
+    ]) {
+      descriptionBody = body;
+      await expectLater(
+        sendUntil(searchResponse(), search.errors.first),
+        throwsA(isA<FormatException>()),
+        reason: body,
+      );
+    }
+  });
+
   test('reports an error when the description fetch fails', () async {
     // Regression: the body used to be parsed regardless of status, so a 404
     // HTML page surfaced as an XML parse error.

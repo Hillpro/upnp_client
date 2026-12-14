@@ -2,6 +2,11 @@ import 'dart:io';
 
 /// A device description exercising metadata, icons, several service types and
 /// an embedded device. Uses the real default namespace, as devices do.
+///
+/// The tolerant case: it declares specVersion 1.0 and puts modelDescription
+/// after modelName, an order UDA 1.0 §2.1 calls insignificant and UDA 1.1
+/// Appendix B.1 tells control points to expect, though device-1-0.xsd
+/// rejects it. [uda11DescriptionXml] is the schema-valid counterpart.
 const deviceDescriptionXml = '''
 <?xml version="1.0"?>
 <root xmlns="urn:schemas-upnp-org:device-1-0">
@@ -60,6 +65,8 @@ const deviceDescriptionXml = '''
       <device>
         <deviceType>urn:schemas-upnp-org:device:Embedded:1</deviceType>
         <friendlyName>Embedded</friendlyName>
+        <manufacturer>Acme</manufacturer>
+        <modelName>Embedded speaker</modelName>
         <UDN>uuid:99999999-8888-7777-6666-555555555555</UDN>
         <serviceList>
           <service>
@@ -87,6 +94,8 @@ const igdDescriptionXml = '''
   <device>
     <deviceType>urn:schemas-upnp-org:device:InternetGatewayDevice:1</deviceType>
     <friendlyName>Gateway</friendlyName>
+    <manufacturer>Acme</manufacturer>
+    <modelName>Router</modelName>
     <UDN>uuid:aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee</UDN>
     <serviceList>
       <service>
@@ -101,6 +110,8 @@ const igdDescriptionXml = '''
       <device>
         <deviceType>urn:schemas-upnp-org:device:WANDevice:1</deviceType>
         <friendlyName>WAN Device</friendlyName>
+        <manufacturer>Acme</manufacturer>
+        <modelName>Router</modelName>
         <UDN>uuid:11111111-1111-1111-1111-111111111111</UDN>
         <serviceList>
           <service>
@@ -115,6 +126,8 @@ const igdDescriptionXml = '''
           <device>
             <deviceType>urn:schemas-upnp-org:device:WANConnectionDevice:1</deviceType>
             <friendlyName>WAN Connection Device</friendlyName>
+            <manufacturer>Acme</manufacturer>
+            <modelName>Router</modelName>
             <UDN>uuid:22222222-2222-2222-2222-222222222222</UDN>
             <serviceList>
               <service>
@@ -133,8 +146,106 @@ const igdDescriptionXml = '''
 </root>
 ''';
 
+/// A UDA 1.1 description that validates against device-1-0.xsd: template
+/// order, every REQUIRED element, and vendor elements at each point the
+/// schema leaves open to another namespace.
+///
+/// Every device here carries a serviceList, which device-1-0.xsd requires
+/// although UDA 1.1 §2.3 makes it OPTIONAL.
+const uda11DescriptionXml = '''
+<?xml version="1.0"?>
+<root xmlns="urn:schemas-upnp-org:device-1-0" configId="7">
+  <specVersion><major>1</major><minor>1</minor></specVersion>
+  <device>
+    <deviceType>urn:schemas-upnp-org:device:MediaRenderer:1</deviceType>
+    <friendlyName>Kitchen</friendlyName>
+    <manufacturer>Acme</manufacturer>
+    <manufacturerURL>http://acme.example</manufacturerURL>
+    <modelDescription>A speaker</modelDescription>
+    <modelName>Speaker</modelName>
+    <modelNumber>S-2</modelNumber>
+    <modelURL>http://acme.example/s2</modelURL>
+    <serialNumber>SN456</serialNumber>
+    <UDN>uuid:33333333-4444-5555-6666-777777777777</UDN>
+    <UPC>012345678905</UPC>
+    <iconList>
+      <icon>
+        <mimetype>image/png</mimetype>
+        <width>48</width><height>48</height><depth>24</depth>
+        <url>/icon48.png</url>
+      </icon>
+      <v:X_icon xmlns:v="urn:example-com:vendor">x</v:X_icon>
+    </iconList>
+    <serviceList>
+      <service>
+        <serviceType>urn:schemas-upnp-org:service:AVTransport:1</serviceType>
+        <serviceId>urn:upnp-org:serviceId:AVTransport</serviceId>
+        <SCPDURL>/AVTransport.xml</SCPDURL>
+        <controlURL>/AVTransport/control</controlURL>
+        <eventSubURL>/AVTransport/event</eventSubURL>
+      </service>
+      <service>
+        <serviceType>urn:schemas-upnp-org:service:RenderingControl:1</serviceType>
+        <serviceId>urn:upnp-org:serviceId:RenderingControl</serviceId>
+        <SCPDURL>/RenderingControl.xml</SCPDURL>
+        <controlURL>/RenderingControl/control</controlURL>
+        <eventSubURL>/RenderingControl/event</eventSubURL>
+      </service>
+      <service>
+        <serviceType>urn:schemas-upnp-org:service:ConnectionManager:1</serviceType>
+        <serviceId>urn:upnp-org:serviceId:ConnectionManager</serviceId>
+        <SCPDURL>/ConnectionManager.xml</SCPDURL>
+        <controlURL>/ConnectionManager/control</controlURL>
+        <eventSubURL>/ConnectionManager/event</eventSubURL>
+      </service>
+      <v:X_service xmlns:v="urn:example-com:vendor">x</v:X_service>
+    </serviceList>
+    <deviceList>
+      <device>
+        <deviceType>urn:example-com:device:Satellite:1</deviceType>
+        <friendlyName>Satellite</friendlyName>
+        <manufacturer>Acme</manufacturer>
+        <modelName>Satellite speaker</modelName>
+        <UDN>uuid:88888888-9999-aaaa-bbbb-cccccccccccc</UDN>
+        <serviceList>
+          <service>
+            <serviceType>urn:example-com:service:Satellite:1</serviceType>
+            <serviceId>urn:example-com:serviceId:Satellite</serviceId>
+            <SCPDURL>/Satellite.xml</SCPDURL>
+            <controlURL>/Satellite/control</controlURL>
+            <eventSubURL>/Satellite/event</eventSubURL>
+          </service>
+        </serviceList>
+      </device>
+      <v:X_device xmlns:v="urn:example-com:vendor">x</v:X_device>
+    </deviceList>
+    <presentationURL>/presentation.html</presentationURL>
+    <v:X_extension xmlns:v="urn:example-com:vendor">x</v:X_extension>
+  </device>
+  <v:X_root xmlns:v="urn:example-com:vendor">x</v:X_root>
+</root>
+''';
+
+/// A `<device>` with [depth] embedded devices nested one in another.
+String nestedDevicesXml(int depth) =>
+    '${'<device><deviceList>' * depth}<device/>'
+    '${'</deviceList></device>' * depth}';
+
+/// [xml] rewritten so that every element in its default namespace carries
+/// [prefix] instead, the form UDA 1.1 §2.2 allows and the schemas accept.
+/// Elements already prefixed, such as the vendor ones, are left alone.
+String withNamespacePrefix(String xml, String prefix) => xml
+    .replaceFirst(RegExp(r' xmlns="'), ' xmlns:$prefix="')
+    .replaceAllMapped(
+      RegExp(r'<(/?)([A-Za-z_][\w.-]*)(?=[\s/>])'),
+      (match) => '<${match[1]}$prefix:${match[2]}',
+    );
+
 /// An SCPD with one action and two state variables, one bounded by a range
 /// and the other by a list.
+///
+/// It spells sendEvents "yes"/"no" as the UDA 1.1 §2.5 template prints it,
+/// where service-1-0.xsd allows only "1"/"0". Devices send both forms.
 const scpdXml = '''
 <?xml version="1.0"?>
 <scpd xmlns="urn:schemas-upnp-org:service-1-0">
@@ -181,6 +292,10 @@ const scpdXml = '''
 ''';
 
 /// A SOAP fault carrying a UPnPError, as returned with HTTP 500.
+///
+/// Its UPnPError children sit in the element's default namespace, as the
+/// UDA 1.1 §3.2.5 template prints them, where control-1-0.xsd, which has no
+/// elementFormDefault, wants them unqualified. Devices send both forms.
 const soapFaultXml = '''
 <?xml version="1.0"?>
 <s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"

@@ -6,11 +6,20 @@ import 'package:upnp_client/src/services/av_transport.dart';
 import 'package:upnp_client/src/services/connection_manager.dart';
 import 'package:upnp_client/src/services/rendering_control.dart';
 import 'package:upnp_client/src/service.dart';
+import 'package:upnp_client/src/types/data_type_parsers.dart';
 import 'package:upnp_client/src/types/upnp_device_type.dart';
 import 'package:upnp_client/src/types/upnp_service_type.dart';
 import 'package:upnp_client/src/utils/diagnostics.dart';
 import 'package:upnp_client/src/utils/xml_utils.dart';
 import 'package:xml/xml.dart';
+
+/// How many `deviceList` levels [Device.fromXml] accepts above a device.
+const _maxNestingDepth = 16;
+
+/// How many `deviceList` elements enclose [device].
+int _nestingDepth(XmlElement device) => device.ancestorElements
+    .where((ancestor) => ancestor.name.local == 'deviceList')
+    .length;
 
 /// An UPnP device
 class Device {
@@ -41,9 +50,7 @@ class Device {
   /// An unrecognised profile yields a plain [Device]. Embedded devices are
   /// always typed, whichever constructor built their parent.
   static Device fromXmlTyped(XmlElement xml, [String? url, String? urlBase]) =>
-      switch (UpnpDeviceType.tryParse(
-        xml.getElement('deviceType')?.innerText,
-      )) {
+      switch (UpnpDeviceType.tryParse(xml.upnpUri('deviceType'))) {
         UpnpDeviceType.internetGatewayDevice => InternetGatewayDevice.fromXml(
           xml,
           url,
@@ -64,9 +71,18 @@ class Device {
         null => Device.fromXml(xml, url, urlBase),
       };
 
+  /// Builds a plain [Device], with its embedded devices typed.
+  ///
+  /// Throws a [FormatException] when [xml] is not a `<device>` element, or
+  /// sits more than 16 `deviceList` levels below the root, a cap that keeps a
+  /// crafted description from overflowing the stack.
   Device.fromXml(this.xml, [this.url, this.urlBase]) {
-    if (xml.name.toString() != 'device') {
-      throw Exception('ERROR: Invalid Device XML!\n$xml');
+    xml.expectName('device');
+
+    if (_nestingDepth(xml) > _maxNestingDepth) {
+      throw FormatException(
+        'Embedded devices nest deeper than $_maxNestingDepth levels',
+      );
     }
 
     // UDA 1.0 §2.1: an empty URLBase means the description URL, as an
@@ -183,6 +199,9 @@ class Device {
   ///
   /// The kind tag keeps the two namespaces disjoint: §1.1.4 requires control
   /// points to accept malformed UUIDs, so a UDN may itself look like a URL.
+  ///
+  /// The UUID is compared in any ASCII casing: §2.3 makes description values
+  /// case insensitive, and §1.1.4 spells hex digits either way.
   ({String kind, String value})? get _identity {
     // An empty UDN, or a bare "uuid:", names no device.
     final uuid = description?.uuid;
@@ -196,11 +215,25 @@ class Device {
     if (identical(this, other)) return true;
     if (other is! Device) return false;
     final identity = _identity;
-    return identity != null && identity == other._identity;
+    final otherIdentity = other._identity;
+    if (identity == null || otherIdentity == null) return false;
+    return identity.kind == otherIdentity.kind &&
+        (identity.kind == 'uuid'
+            ? equalsIgnoreAsciiCase(identity.value, otherIdentity.value)
+            : identity.value == otherIdentity.value);
   }
 
   @override
-  int get hashCode => _identity.hashCode;
+  int get hashCode {
+    final identity = _identity;
+    if (identity == null) return null.hashCode;
+    return Object.hash(
+      identity.kind,
+      identity.kind == 'uuid'
+          ? hashIgnoreAsciiCase(identity.value)
+          : identity.value.hashCode,
+    );
+  }
 }
 
 /// The general information about this UPnP device
@@ -271,31 +304,35 @@ class DeviceDescription {
   /// UDA 1.1 §1.1.4 — UDN MUST begin with "uuid:", but some UDA 1.0 devices
   /// may not comply. Falls back to the raw UDN as the identifier.
   ///
-  /// Surrounding whitespace is dropped, before and after the prefix.
-  String? get uuid {
-    final trimmed = udn?.trim();
-    return trimmed != null && trimmed.startsWith('uuid:')
-        ? trimmed.substring(5).trim()
-        : trimmed;
-  }
+  /// The prefix is matched in any casing, as §2.3 makes description values
+  /// case insensitive, and surrounding whitespace is dropped, before and
+  /// after it.
+  String? get uuid => udn?.trim().replaceFirst(_uuidPrefix, '').trim();
 
+  static final _uuidPrefix = RegExp('^uuid:', caseSensitive: false);
+
+  /// Reads the device's own elements, with or without a namespace prefix.
+  ///
+  /// The `xsd:anyURI` elements (type, UDN, URLs) lose their surrounding
+  /// whitespace, which their schema type collapses; the text elements keep
+  /// theirs.
   DeviceDescription.fromXml(XmlElement xml) {
-    deviceType = xml.getElement('deviceType')?.innerText;
-    friendlyName = xml.getElement('friendlyName')?.innerText;
-    manufacturer = xml.getElement('manufacturer')?.innerText;
-    manufacturerUrl = xml.getElement('manufacturerURL')?.innerText;
-    modelName = xml.getElement('modelName')?.innerText;
-    modelNumber = xml.getElement('modelNumber')?.innerText;
-    modelDescription = xml.getElement('modelDescription')?.innerText;
+    deviceType = xml.upnpUri('deviceType');
+    friendlyName = xml.upnpText('friendlyName');
+    manufacturer = xml.upnpText('manufacturer');
+    manufacturerUrl = xml.upnpUri('manufacturerURL');
+    modelName = xml.upnpText('modelName');
+    modelNumber = xml.upnpText('modelNumber');
+    modelDescription = xml.upnpText('modelDescription');
     // ignore: deprecated_member_use_from_same_package
-    modelType = xml.getElement('modelType')?.innerText;
-    modelUrl = xml.getElement('modelURL')?.innerText;
-    serialNumber = xml.getElement('serialNumber')?.innerText;
-    udn = xml.getElement('UDN')?.innerText;
-    upc = xml.getElement('UPC')?.innerText;
+    modelType = xml.upnpText('modelType');
+    modelUrl = xml.upnpUri('modelURL');
+    serialNumber = xml.upnpText('serialNumber');
+    udn = xml.upnpUri('UDN');
+    upc = xml.upnpText('UPC');
 
     icons = xml.loadList('iconList', 'icon', Icon.fromXml);
-    presentationUrl = xml.getElement('presentationURL')?.innerText;
+    presentationUrl = xml.upnpUri('presentationURL');
   }
 
   @override
@@ -333,12 +370,14 @@ class Icon {
   /// The url to this icon
   String? url;
 
+  /// Reads the icon's elements. The sizes are `xsd:int` in the device schema,
+  /// so a value that is not one, hexadecimal included, reads as null.
   Icon.fromXml(XmlElement xml) {
-    mimetype = xml.getElement('mimetype')?.innerText;
-    width = int.tryParse(xml.getElement('width')?.innerText ?? '');
-    height = int.tryParse(xml.getElement('height')?.innerText ?? '');
-    depth = int.tryParse(xml.getElement('depth')?.innerText ?? '');
-    url = xml.getElement('url')?.innerText;
+    mimetype = xml.upnpText('mimetype');
+    width = parseUpnpI4(xml.upnpText('width'));
+    height = parseUpnpI4(xml.upnpText('height'));
+    depth = parseUpnpI4(xml.upnpText('depth'));
+    url = xml.upnpUri('url');
   }
 
   @override

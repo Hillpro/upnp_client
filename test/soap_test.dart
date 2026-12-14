@@ -482,7 +482,7 @@ void main() {
     });
 
     test('getVolumeOrNull is null when CurrentVolume is not a ui2', () async {
-      for (final raw in ['', 'loud', '4.0', '-1', '65536']) {
+      for (final raw in ['', 'loud', '4.0', '-1', '65536', '0x2A', '+42']) {
         replyVolume('<CurrentVolume>$raw</CurrentVolume>');
         expect(
           await device.renderingControl!.getVolumeOrNull(),

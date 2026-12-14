@@ -53,6 +53,14 @@ void main() {
       );
     });
 
+    test('dispatches a deviceType written in another casing', () {
+      final xml = XmlDocument.parse(
+        '<device><deviceType>urn:schemas-upnp-org:device:MEDIASERVER:1'
+        '</deviceType></device>',
+      ).rootElement;
+      expect(Device.fromXmlTyped(xml), isA<MediaServer>());
+    });
+
     test('falls back to a plain Device for an unknown profile', () {
       final device = parseType('urn:acme-example:device:Toaster:1');
       expect(device.runtimeType, Device);

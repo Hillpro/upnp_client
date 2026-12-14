@@ -60,9 +60,25 @@ Device nestedDevice() => Device.fromXml(
 
 void main() {
   group('Device.fromXml', () {
-    test('rejects XML that is not a <device>', () {
-      final root = XmlDocument.parse(deviceDescriptionXml).rootElement;
-      expect(() => Device.fromXml(root), throwsA(isA<Exception>()));
+    test('rejects XML that is not a <device>, naming it briefly', () {
+      // Regression: the message embedded the whole element, unbounded.
+      final xml = XmlDocument.parse(
+        '<notDevice>${'x' * 10000}</notDevice>',
+      ).rootElement;
+      expect(
+        () => Device.fromXml(xml),
+        throwsA(
+          isA<FormatException>().having(
+            (e) => e.message,
+            'message',
+            allOf(
+              contains('<device>'),
+              contains('<notDevice>'),
+              hasLength(lessThan(100)),
+            ),
+          ),
+        ),
+      );
     });
 
     test('parses the description metadata', () {
@@ -114,6 +130,13 @@ void main() {
       );
     });
 
+    test('strips the uuid: prefix in any casing', () {
+      // UDA 1.1 §2.3: description values are not case sensitive.
+      for (final udn in ['UUID:abc', 'Uuid:abc', ' uUiD: abc ']) {
+        expect(udnDevice(udn, null).description!.uuid, 'abc', reason: '"$udn"');
+      }
+    });
+
     test('falls back to the raw UDN when the uuid: prefix is missing', () {
       final xml = XmlDocument.parse(
         '<device><UDN>no-prefix-here</UDN></device>',
@@ -137,6 +160,18 @@ void main() {
       expect(icons.single.height, 48);
       expect(icons.single.depth, 24);
       expect(icons.single.url, '/icon48.png');
+    });
+
+    test('reads icon sizes as the xsd:int the schema declares', () {
+      Icon icon(String size) => Icon.fromXml(
+        XmlDocument.parse(
+          '<icon><width>$size</width><height>$size</height></icon>',
+        ).rootElement,
+      );
+      expect(icon(' 48 ').width, 48);
+      expect(icon('-24').height, -24);
+      expect(icon('0x30').width, isNull);
+      expect(icon('2147483648').width, isNull);
     });
 
     test('parses services and embedded devices', () {
@@ -167,8 +202,8 @@ void main() {
     );
 
     test('builds an item that redeclares its namespace', () {
-      // Items are matched by qualified name, not namespace URI: a service
-      // redeclaring xmlns, under a serviceList that has none, is a service.
+      // A service redeclaring the UPnP namespace, under a serviceList that
+      // has none, is a service.
       final device = Device.fromXml(
         XmlDocument.parse(
           '<device><serviceList>'
@@ -179,6 +214,65 @@ void main() {
         ).rootElement,
       );
       expect(device.services, hasLength(1));
+    });
+
+    test('ignores a vendor element named like a UPnP one', () {
+      final xml = XmlDocument.parse(
+        '<device xmlns="urn:schemas-upnp-org:device-1-0">'
+        '<v:friendlyName xmlns:v="urn:example-com:vendor">Fake</v:friendlyName>'
+        '<friendlyName>Real</friendlyName>'
+        '</device>',
+      ).rootElement;
+      expect(Device.fromXml(xml).description!.friendlyName, 'Real');
+    });
+
+    test('trims the URI elements and keeps the text ones as sent', () {
+      // Regression: a padded deviceType lost the typed profile, and a padded
+      // controlURL was resolved as a path of blanks. xsd:anyURI collapses
+      // whitespace; xsd:string keeps it.
+      final xml = XmlDocument.parse('''
+<device>
+  <deviceType>
+    urn:schemas-upnp-org:device:MediaRenderer:1
+  </deviceType>
+  <friendlyName> Living Room </friendlyName>
+  <manufacturerURL> http://acme.example </manufacturerURL>
+  <modelURL> http://acme.example/s1 </modelURL>
+  <UDN> uuid:abc </UDN>
+  <iconList><icon><url> /icon.png </url></icon></iconList>
+  <serviceList>
+    <service>
+      <serviceType> urn:schemas-upnp-org:service:AVTransport:1 </serviceType>
+      <serviceId> urn:upnp-org:serviceId:AVTransport </serviceId>
+      <SCPDURL> /avt.xml </SCPDURL>
+      <controlURL>
+        /ctl/avt
+      </controlURL>
+      <eventSubURL> /evt/avt </eventSubURL>
+    </service>
+  </serviceList>
+  <presentationURL> /index.html </presentationURL>
+</device>
+''').rootElement;
+      final device = Device.fromXmlTyped(xml);
+      expect(device, isA<MediaRenderer>());
+      final description = device.description!;
+      expect(
+        description.deviceType,
+        'urn:schemas-upnp-org:device:MediaRenderer:1',
+      );
+      expect(description.friendlyName, ' Living Room ');
+      expect(description.manufacturerUrl, 'http://acme.example');
+      expect(description.modelUrl, 'http://acme.example/s1');
+      expect(description.udn, 'uuid:abc');
+      expect(description.icons.single.url, '/icon.png');
+      expect(description.presentationUrl, '/index.html');
+      final service = (device as MediaRenderer).avTransport!;
+      expect(service.type, 'urn:schemas-upnp-org:service:AVTransport:1');
+      expect(service.id, 'urn:upnp-org:serviceId:AVTransport');
+      expect(service.url, '/avt.xml');
+      expect(service.controlUrl, '/ctl/avt');
+      expect(service.eventSubUrl, '/evt/avt');
     });
 
     test('propagates urlBase to embedded devices', () {
@@ -213,6 +307,62 @@ void main() {
         expect(device.devices.single.urlBase, 'http://host/desc.xml');
       });
     }
+  });
+
+  group('description forms', () {
+    /// The `<device>` child of [xml]'s root, whatever its prefix.
+    XmlElement deviceOf(String xml) => XmlDocument.parse(
+      xml,
+    ).rootElement.childElements.firstWhere((e) => e.name.local == 'device');
+
+    for (final (form, xml) in [
+      ('default namespace', uda11DescriptionXml),
+      ('namespace prefix', withNamespacePrefix(uda11DescriptionXml, 'd')),
+    ]) {
+      // UDA 1.1 §2.2 leaves the prefix free, and device-1-0.xsd accepts both.
+      test('reads every element of a description with a $form', () {
+        final device = Device.fromXmlTyped(deviceOf(xml), 'http://h/d.xml');
+        expect(device, isA<MediaRenderer>());
+        final description = device.description!;
+        expect(description.friendlyName, 'Kitchen');
+        expect(description.manufacturer, 'Acme');
+        expect(description.modelName, 'Speaker');
+        expect(description.uuid, '33333333-4444-5555-6666-777777777777');
+        expect(description.icons.single.width, 48);
+        expect(description.presentationUrl, '/presentation.html');
+        final renderer = device as MediaRenderer;
+        expect(renderer.avTransport?.controlUrl, '/AVTransport/control');
+        expect(renderer.renderingControl, isNotNull);
+        expect(renderer.connectionManager, isNotNull);
+        expect(device.services, hasLength(3));
+        expect(device.devices.single.description!.friendlyName, 'Satellite');
+        expect(device.devices.single.services, hasLength(1));
+      });
+    }
+  });
+
+  group('embedded device nesting', () {
+    XmlElement nested(int depth) =>
+        XmlDocument.parse(nestedDevicesXml(depth)).rootElement;
+
+    int depthOf(Device device) =>
+        device.devices.isEmpty ? 0 : 1 + depthOf(device.devices.single);
+
+    test('accepts 16 deviceList levels', () {
+      expect(depthOf(Device.fromXmlTyped(nested(16))), 16);
+    });
+
+    test('rejects a 17th level, and a depth that would overflow the stack', () {
+      // Regression: about 2000 levels raised a StackOverflowError, which no
+      // `on Exception` catches.
+      for (final depth in [17, 3000]) {
+        expect(
+          () => Device.fromXmlTyped(nested(depth)),
+          throwsA(isA<FormatException>()),
+          reason: '$depth',
+        );
+      }
+    });
   });
 
   group('serviceOfType', () {
@@ -465,6 +615,15 @@ void main() {
           }
         }
       }
+    });
+
+    test('UDNs differing only in casing name one device', () {
+      // UDA 1.1 §2.3: description values are not case sensitive.
+      final lower = udnDevice('uuid:2fac1234-31f8-11b4-a222-08002b34c003', 'a');
+      final upper = udnDevice('UUID:2FAC1234-31F8-11B4-A222-08002B34C003', 'b');
+      expect(lower, upper);
+      expect(lower.hashCode, upper.hashCode);
+      expect(upper.description!.uuid, '2FAC1234-31F8-11B4-A222-08002B34C003');
     });
 
     test('a device is never equal to a non-device', () {

@@ -19,6 +19,18 @@ All notable changes to this project will be documented in this file.
 - **FIX**: A `stop()` that lands while `start()` is binding also closes the sockets `start()` opens afterwards, where they stayed open
 - **FIX**: A socket bind that fails after `stop()` is not reported, where `start()` threw it and `errors` carried it
 - **FIX**: `stop()` and `dispose()` abandon description fetches in flight, where one stalled device kept the process alive up to 30 s
+- **FIX**: Descriptions and SCPDs written with a namespace prefix are read, where discovery dropped the device and `getDescription()` threw (UDA 1.1 §2.2)
+- **FIX**: Type, UDN and URL elements lose surrounding whitespace, where a padded `controlURL` broke every call and a padded `deviceType` lost the profile
+- **FIX**: `Argument.direction` and `StateVariable.dataType` read a value in any casing or padding, where `IN` or `String` read as null (UDA 1.1 §2.5)
+- **FIX**: AVTransport values and `PortMappingProtocol.tryParse()` ignore surrounding whitespace, where a padded `PLAYING` or `TCP` read as null
+- **FIX**: `UpnpDeviceType.tryParse()` and `UpnpServiceType.tryParse()` match a type in any casing, so `fromXmlTyped` returns the typed profile (UDA 1.1 §2.3)
+- **FIX**: `DeviceDescription.uuid` strips the `uuid:` prefix in any casing, where `UUID:` was kept (UDA 1.1 §2.3)
+- **FIX**: Integers from devices are read as decimal within their UDA type, so `0x10`, an unsigned `+5` or port 65536 read as null, not as numbers (UDA 1.1 §2.5)
+- **FIX**: Booleans from devices are read without surrounding whitespace, where a padded ` 1 ` read as false and `getMuteOrNull()` as null
+- **FIX**: Devices whose UDNs differ only in casing compare equal, where `getDevices()` kept both (UDA 1.1 §2.3)
+- **FIX**: A description with no `<root>` or no `<device>` is reported on `errors`, where discovery dropped it silently (UDA 1.1 §2.3)
+- **FIX**: A description nesting more than 16 levels of embedded devices throws `FormatException`, where a deep enough one overflowed the stack
+- **FIX**: Description and SCPD constructors throw `FormatException` naming the wrong element, instead of an `Exception` carrying its whole XML
 - **FEAT**: `OrNull` getters on `PositionInfo` and `MediaInfo` read an unsupported time, duration or counter as null (AVTransport:1 §2.2.14 to §2.2.25)
 - **FEAT**: `PositionInfo.isEndOfMedia`, true where `AbsTime` is `END_OF_MEDIA` (AVTransport:1 §2.2.23)
 - **FEAT**: `TransportInfo` and `TransportSettings` gain `raw*` fields keeping a vendor-defined value the enums read as null (AVTransport:3 §5.2.2)

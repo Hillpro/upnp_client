@@ -8,6 +8,7 @@ import 'package:upnp_client/src/device.dart';
 import 'package:upnp_client/src/utils/http_client.dart';
 import 'package:upnp_client/src/discovery/m_search.dart';
 import 'package:upnp_client/src/discovery/ssdp.dart';
+import 'package:upnp_client/src/utils/xml_utils.dart';
 import 'package:xml/xml.dart';
 
 const _descriptionTimeout = Duration(seconds: 30);
@@ -234,7 +235,7 @@ class SsdpSearch {
         httpClient,
         location,
       ).timeout(_descriptionTimeout);
-      if (device != null && _fetchClients.contains(httpClient)) {
+      if (_fetchClients.contains(httpClient)) {
         _emitDevice(device);
       }
     } catch (_) {
@@ -249,7 +250,7 @@ class SsdpSearch {
     }
   }
 
-  Future<Device?> _fetchDevice(HttpClient httpClient, String location) async {
+  Future<Device> _fetchDevice(HttpClient httpClient, String location) async {
     final request = await httpClient.getUrl(Uri.parse(location));
     final response = await request.close();
     final body = await response.transform(utf8.decoder).join();
@@ -264,12 +265,27 @@ class SsdpSearch {
     }
 
     final rootElement = XmlDocument.parse(body).rootElement;
-    final urlBase = rootElement.getElement('URLBase')?.innerText;
-    final deviceXml = rootElement.getElement('device');
-
-    return deviceXml == null
-        ? null
-        : Device.fromXmlTyped(deviceXml, location, urlBase);
+    try {
+      // UDA 1.1 §2.3: <root> and its <device> are both REQUIRED, so a
+      // document without them is reported rather than dropped.
+      rootElement.expectName('root');
+      final deviceXml = rootElement.upnpElement('device');
+      if (deviceXml == null) throw const FormatException('No <device> element');
+      return Device.fromXmlTyped(
+        deviceXml,
+        location,
+        rootElement.upnpUri('URLBase'),
+      );
+    } on FormatException catch (error, stack) {
+      Error.throwWithStackTrace(
+        FormatException(
+          '${error.message} in the description at $location',
+          error.source,
+          error.offset,
+        ),
+        stack,
+      );
+    }
   }
 
   /// Sends the search on every open channel, those a [start] opens while it

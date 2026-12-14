@@ -17,9 +17,10 @@ const _endOfMedia = 'END_OF_MEDIA';
 const _counterNotImplemented = maxI4;
 
 /// Whether [received] is the [standard] value in any casing: UDA 1.1 §3.2.2
-/// makes XML values not case sensitive.
+/// makes XML values not case sensitive. Surrounding whitespace, which
+/// pretty-printed responses carry, is ignored.
 bool _isValue(String? received, String standard) =>
-    received != null && equalsIgnoreAsciiCase(received, standard);
+    received != null && equalsIgnoreAsciiCase(received.trim(), standard);
 
 String? _implementedOrNull(String? value) =>
     _isValue(value, _notImplemented) ? null : value;
@@ -355,9 +356,9 @@ class PositionInfo {
     required this.absTime,
     required String? relCount,
     required String? absCount,
-  }) : track = int.tryParse(track ?? ''),
-       relCount = int.tryParse(relCount ?? ''),
-       absCount = int.tryParse(absCount ?? '');
+  }) : track = parseUpnpUi4(track),
+       relCount = parseUpnpI4(relCount),
+       absCount = parseUpnpI4(absCount);
 
   /// [trackDuration] with `NOT_IMPLEMENTED` read as null. `00:00:00` passes
   /// through, though from AVTransport:2 on it may mean a duration the device
