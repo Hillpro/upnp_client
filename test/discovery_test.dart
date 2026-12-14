@@ -113,6 +113,13 @@ Future<RawDatagramSocket?> bindExclusive(
   return null;
 }
 
+/// Expects [port] on [address] to be free: no open socket still holds it.
+Future<void> expectPortFree(InternetAddress address, int port) async {
+  final exclusive = await bindExclusive(address, port);
+  expect(exclusive, isNotNull, reason: 'port $port is still bound');
+  exclusive?.close();
+}
+
 /// Makes dart:io close [search]'s socket on [loopback] with a send error,
 /// then takes its [port], so binding it again fails.
 Future<void> closeSocketAndTakeItsPort(
@@ -504,14 +511,13 @@ void main() {
         addTearDown(ipv6Only.dispose);
         final port = await freeUdpPort(InternetAddress.loopbackIPv6);
         await startOn(ipv6Only, [InternetAddressType.IPv6], port: port);
-        final errors = <Object>[];
-        ipv6Only.errors.listen(null, onError: (Object e) => errors.add(e));
         await closeSocketAndTakeItsPort(
           ipv6Only,
           InternetAddress.loopbackIPv6,
           port,
         );
-        errors.clear();
+        final errors = <Object>[];
+        ipv6Only.errors.listen(null, onError: (Object e) => errors.add(e));
 
         // Two overlapping searches share one rebind, so one report.
         await Future.wait([
@@ -608,12 +614,7 @@ void main() {
         await starting;
 
         expect(stopped.searchSocket(InternetAddressType.IPv4), isNull);
-        final exclusive = await bindExclusive(
-          InternetAddress.loopbackIPv4,
-          port,
-        );
-        expect(exclusive, isNotNull, reason: 'port $port is still bound');
-        exclusive!.close();
+        await expectPortFree(InternetAddress.loopbackIPv4, port);
       },
     );
 
@@ -643,9 +644,7 @@ void main() {
       rebinding.stop();
       await pending;
 
-      final exclusive = await bindExclusive(InternetAddress.loopbackIPv6, port);
-      expect(exclusive, isNotNull, reason: 'port $port is still bound');
-      exclusive!.close();
+      await expectPortFree(InternetAddress.loopbackIPv6, port);
     });
 
     test('a stop() during a rebind silences its failure', () async {
@@ -654,14 +653,13 @@ void main() {
       final rebinding = loopbackSearch();
       addTearDown(rebinding.dispose);
       await startOn(rebinding, [InternetAddressType.IPv4], port: port);
-      final errors = <Object>[];
-      rebinding.errors.listen(null, onError: errors.add);
       await closeSocketAndTakeItsPort(
         rebinding,
         InternetAddress.loopbackIPv4,
         port,
       );
-      errors.clear();
+      final errors = <Object>[];
+      rebinding.errors.listen(null, onError: errors.add);
 
       final pending = rebinding.getDevices(
         timeout: const Duration(milliseconds: 50),
@@ -785,9 +783,7 @@ void main() {
         throwsA(isA<OSError>()),
       );
 
-      final exclusive = await bindExclusive(InternetAddress.anyIPv4, port);
-      expect(exclusive, isNotNull, reason: 'port $port is still bound');
-      exclusive!.close();
+      await expectPortFree(InternetAddress.anyIPv4, port);
     });
   });
 }

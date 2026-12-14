@@ -226,6 +226,29 @@ void main() {
       expect(Device.fromXml(xml).description!.friendlyName, 'Real');
     });
 
+    test('ignores a vendor element whose prefix nothing declares', () {
+      // Regression: without its xmlns the element has no namespace, and read
+      // as the UPnP one of the same name.
+      final device = Device.fromXml(
+        XmlDocument.parse(
+          '<device>'
+          '<v:friendlyName>Fake</v:friendlyName>'
+          '<friendlyName>Real</friendlyName>'
+          '<serviceList>'
+          '<v:service><serviceType>urn:example-com:service:X:1</serviceType>'
+          '</v:service>'
+          '<service>'
+          '<serviceType>urn:schemas-upnp-org:service:AVTransport:1</serviceType>'
+          '</service>'
+          '</serviceList></device>',
+        ).rootElement,
+      );
+      expect(device.description!.friendlyName, 'Real');
+      expect(device.services.map((service) => service.type), [
+        'urn:schemas-upnp-org:service:AVTransport:1',
+      ]);
+    });
+
     test('trims the URI elements and keeps the text ones as sent', () {
       // Regression: a padded deviceType lost the typed profile, and a padded
       // controlURL was resolved as a path of blanks. xsd:anyURI collapses

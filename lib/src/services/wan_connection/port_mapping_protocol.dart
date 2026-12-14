@@ -1,3 +1,5 @@
+import 'package:upnp_client/src/types/data_type_parsers.dart';
+
 /// The transport protocol of a port mapping.
 ///
 /// WANIPConnection:1 §2.2.18 - the `PortMappingProtocol` state variable.
@@ -20,9 +22,5 @@ enum PortMappingProtocol {
   /// Returns null for any other value, which only a non-compliant device
   /// sends.
   static PortMappingProtocol? tryParse(String? value) =>
-      switch (value?.trim().toUpperCase()) {
-        'TCP' => tcp,
-        'UDP' => udp,
-        _ => null,
-      };
+      parseUpnpEnum(value, values, (protocol) => protocol.wireValue);
 }

@@ -1,10 +1,3 @@
-// Blanket suppression, tests only: this file reads XML through xml's
-// deprecated `namespace` argument (see pubspec.yaml). Safe to widen here
-// because it cannot hide this package's own deprecations, which report under
-// the separate `deprecated_member_use_from_same_package` name. lib/ keeps
-// line-level ignores, where an unrelated deprecation must still surface.
-// ignore_for_file: deprecated_member_use
-
 import 'dart:convert';
 import 'dart:io';
 
@@ -14,7 +7,6 @@ import 'package:xml/xml.dart';
 
 import 'fixtures.dart';
 
-const _soapNs = 'http://schemas.xmlsoap.org/soap/envelope/';
 const _igdNs = 'urn:schemas-upnp-org:service:WANIPConnection:1';
 
 /// A single reply from the fake gateway.
@@ -58,18 +50,11 @@ void main() {
 
   tearDown(() => server.close(force: true));
 
-  String soapResponse(String inner) =>
-      '''
-<?xml version="1.0"?>
-<s:Envelope xmlns:s="$_soapNs" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">
-  <s:Body>$inner</s:Body>
-</s:Envelope>''';
-
   /// A SOAP fault carrying [errorCode], as a gateway returns with HTTP 500.
   String soapFault(int errorCode) =>
       '''
 <?xml version="1.0"?>
-<s:Envelope xmlns:s="$_soapNs" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">
+<s:Envelope xmlns:s="$soapEnvelopeNs" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">
   <s:Body>
     <s:Fault>
       <faultcode>s:Client</faultcode>
@@ -128,16 +113,11 @@ void main() {
   );
 
   /// The action element of the nth captured request.
-  XmlElement sentAction(int index) => XmlDocument.parse(
-    bodies[index],
-  ).rootElement.getElement('Body', namespace: _soapNs)!.childElements.single;
+  XmlElement sentAction(int index) => actionOf(bodies[index]);
 
   /// The name and value of every argument of the nth captured request, in
   /// the order sent.
-  List<(String, String)> sentArguments(int index) => [
-    for (final argument in sentAction(index).childElements)
-      (argument.name.local, argument.innerText),
-  ];
+  List<(String, String)> sentArguments(int index) => argumentsOf(bodies[index]);
 
   WanConnectionService connection() =>
       gateway.findService<WanConnectionService>()!;
@@ -148,12 +128,16 @@ void main() {
     expect(bodies, isEmpty, reason: 'nothing reaches the gateway');
   }
 
-  /// Fails unless [listPortMappings] gave up after [entries] indices.
-  Matcher throwsUnendedTable(int entries) => throwsA(
+  /// Fails unless [listPortMappings] gave up after [entries] indices, with a
+  /// message that also holds [mentioning].
+  Matcher throwsUnendedTable(int entries, {String mentioning = ''}) => throwsA(
     isA<Exception>().having(
       (e) => e.toString(),
       'message',
-      contains('did not end within $entries entries'),
+      allOf(
+        contains('did not end within $entries entries'),
+        contains(mentioning),
+      ),
     ),
   );
 
@@ -191,14 +175,6 @@ void main() {
         gatewayWith('urn:schemas-upnp-org:service:WANPPPConnection:1'),
       );
       expect(connection(), isA<WanPppConnectionService>());
-    });
-
-    test('both connection services share the base type', () {
-      final ppp = parseGateway(
-        gatewayWith('urn:schemas-upnp-org:service:WANPPPConnection:1'),
-      ).findService<WanConnectionService>();
-      expect(ppp, isA<WanPppConnectionService>());
-      expect(connection(), isA<WanIpConnectionService>());
     });
 
     test('a v2 gateway maps to the same type', () {
@@ -286,6 +262,19 @@ void main() {
       ('NewLeaseDuration', '120'),
     ];
 
+    /// A TCP mapping to the same client, with only what a test varies.
+    Future<void> addMapping({
+      int external = 8080,
+      int internal = 9090,
+      Duration lease = Duration.zero,
+    }) => connection().addPortMapping(
+      externalPort: external,
+      protocol: PortMappingProtocol.tcp,
+      internalPort: internal,
+      internalClient: '192.168.1.10',
+      leaseDuration: lease,
+    );
+
     test('sends every in argument with its value, in SCPD order', () async {
       await addDistinctMapping();
       expect(sentAction(0).name.local, 'AddPortMapping');
@@ -317,14 +306,6 @@ void main() {
     );
 
     group('lease', () {
-      Future<void> addWithLease(Duration lease) => connection().addPortMapping(
-        externalPort: 8080,
-        protocol: PortMappingProtocol.tcp,
-        internalPort: 9090,
-        internalClient: '192.168.1.10',
-        leaseDuration: lease,
-      );
-
       String sentLease() =>
           sentAction(0).getElement('NewLeaseDuration')!.innerText;
 
@@ -332,23 +313,23 @@ void main() {
         // 0 is a permanent mapping on :1, the opposite of a short lease.
         for (final (millis, sent) in [(900, '1'), (1500, '2')]) {
           bodies.clear();
-          await addWithLease(Duration(milliseconds: millis));
+          await addMapping(lease: Duration(milliseconds: millis));
           expect(sentLease(), sent, reason: '$millis ms');
         }
       });
 
       test('refuses a negative lease without sending it', () async {
         await expectRefusedBeforeSending(
-          addWithLease(const Duration(milliseconds: -500)),
+          addMapping(lease: const Duration(milliseconds: -500)),
         );
       });
 
       test('accepts the ui4 maximum on :1 and refuses more', () async {
-        await addWithLease(const Duration(seconds: 4294967295));
+        await addMapping(lease: const Duration(seconds: 4294967295));
         expect(sentLease(), '4294967295');
         bodies.clear();
         await expectRefusedBeforeSending(
-          addWithLease(const Duration(seconds: 4294967296)),
+          addMapping(lease: const Duration(seconds: 4294967296)),
         );
       });
 
@@ -362,21 +343,21 @@ void main() {
         });
 
         test('sends a zero lease as one week', () async {
-          await addWithLease(Duration.zero);
+          await addMapping(lease: Duration.zero);
           expect(sentLease(), '604800');
         });
 
         test('sends a lease within the range unchanged', () async {
-          await addWithLease(const Duration(hours: 1));
+          await addMapping(lease: const Duration(hours: 1));
           expect(sentLease(), '3600');
         });
 
         test('accepts one week and refuses a second more', () async {
-          await addWithLease(const Duration(seconds: 604800));
+          await addMapping(lease: const Duration(seconds: 604800));
           expect(sentLease(), '604800');
           bodies.clear();
           await expectRefusedBeforeSending(
-            addWithLease(const Duration(seconds: 604801)),
+            addMapping(lease: const Duration(seconds: 604801)),
           );
         });
       });
@@ -386,49 +367,36 @@ void main() {
         gateway = parseGateway(
           gatewayWith('urn:schemas-upnp-org:service:WANPPPConnection:2'),
         );
-        await addWithLease(Duration.zero);
+        await addMapping(lease: Duration.zero);
         expect(sentLease(), '0');
       });
     });
 
     group('port ranges', () {
-      Future<void> addWithPorts({int external = 8080, int internal = 9090}) =>
-          connection().addPortMapping(
-            externalPort: external,
-            protocol: PortMappingProtocol.tcp,
-            internalPort: internal,
-            internalClient: '192.168.1.10',
-          );
-
       test('refuses an external port outside ui2 without sending', () async {
-        await expectRefusedBeforeSending(addWithPorts(external: -1));
-        await expectRefusedBeforeSending(addWithPorts(external: 65536));
+        await expectRefusedBeforeSending(addMapping(external: -1));
+        await expectRefusedBeforeSending(addMapping(external: 65536));
       });
 
       test('keeps the external port wildcard 0', () async {
-        await addWithPorts(external: 0);
+        await addMapping(external: 0);
         expect(sentAction(0).getElement('NewExternalPort')!.innerText, '0');
       });
 
       test('refuses internal port 0, which §2.2.17 forbids', () async {
-        await expectRefusedBeforeSending(addWithPorts(internal: 0));
-        await expectRefusedBeforeSending(addWithPorts(internal: 65536));
+        await expectRefusedBeforeSending(addMapping(internal: 0));
+        await expectRefusedBeforeSending(addMapping(internal: 65536));
       });
 
       test('accepts both ends of the internal port range', () async {
-        await addWithPorts(internal: 1);
-        await addWithPorts(internal: 65535);
+        await addMapping(internal: 1);
+        await addMapping(internal: 65535);
         expect(bodies, hasLength(2));
       });
     });
 
     test('resolves the nested controlURL against the base', () async {
-      await connection().addPortMapping(
-        externalPort: 1,
-        protocol: PortMappingProtocol.tcp,
-        internalPort: 1,
-        internalClient: '192.168.1.10',
-      );
+      await addMapping();
       expect(paths.single, '/gw/WANIPConn/control');
       expect(soapActions.single, '"$_igdNs#AddPortMapping"');
     });
@@ -440,12 +408,7 @@ void main() {
         // and retrying would hijack another host's mapping.
         reply(500, soapFault(718));
         await expectFault(
-          connection().addPortMapping(
-            externalPort: 8080,
-            protocol: PortMappingProtocol.tcp,
-            internalPort: 9090,
-            internalClient: '192.168.1.10',
-          ),
+          addMapping(),
           WanConnectionError.conflictInMappingEntry,
         );
         expect(bodies, hasLength(1), reason: 'no silent retry');
@@ -455,13 +418,7 @@ void main() {
     test('propagates a lease refusal', () async {
       reply(500, soapFault(725));
       await expectFault(
-        connection().addPortMapping(
-          externalPort: 8080,
-          protocol: PortMappingProtocol.tcp,
-          internalPort: 9090,
-          internalClient: '192.168.1.10',
-          leaseDuration: const Duration(minutes: 5),
-        ),
+        addMapping(lease: const Duration(minutes: 5)),
         WanConnectionError.onlyPermanentLeasesSupported,
       );
     });
@@ -490,16 +447,7 @@ void main() {
       for (final entry in expected.entries) {
         expect(entry.value, entry.key, reason: 'constant value');
         reply(500, soapFault(entry.key));
-        await expectFault(
-          connection().addPortMapping(
-            externalPort: 8080,
-            protocol: PortMappingProtocol.tcp,
-            internalPort: 9090,
-            internalClient: '192.168.1.10',
-          ),
-          entry.key,
-          reason: 'code ${entry.key}',
-        );
+        await expectFault(addMapping(), entry.key, reason: 'code ${entry.key}');
       }
     });
 
@@ -793,13 +741,7 @@ void main() {
         );
         await expectLater(
           connection().listPortMappings(limit: 3),
-          throwsA(
-            predicate(
-              (e) =>
-                  '$e'.contains('did not end within 3 entries') &&
-                  '$e'.contains('refused with 606'),
-            ),
-          ),
+          throwsUnendedTable(3, mentioning: 'refused with 606'),
         );
       });
     });

@@ -1,4 +1,13 @@
+// Blanket suppression, tests only: this file reads XML through xml's
+// deprecated `namespace` argument (see pubspec.yaml). Safe to widen here
+// because it cannot hide this package's own deprecations, which report under
+// the separate `deprecated_member_use_from_same_package` name. lib/ keeps
+// line-level ignores, where an unrelated deprecation must still surface.
+// ignore_for_file: deprecated_member_use
+
 import 'dart:io';
+
+import 'package:xml/xml.dart';
 
 /// A device description exercising metadata, icons, several service types and
 /// an embedded device. Uses the real default namespace, as devices do.
@@ -314,6 +323,31 @@ const soapFaultXml = '''
   </s:Body>
 </s:Envelope>
 ''';
+
+const soapEnvelopeNs = 'http://schemas.xmlsoap.org/soap/envelope/';
+
+/// A SOAP envelope whose body is [inner].
+String soapResponse(String inner) =>
+    '''
+<?xml version="1.0"?>
+<s:Envelope xmlns:s="$soapEnvelopeNs" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">
+  <s:Body>$inner</s:Body>
+</s:Envelope>''';
+
+/// The `<Body>` of a SOAP [envelope].
+XmlElement bodyOf(String envelope) => XmlDocument.parse(
+  envelope,
+).rootElement.getElement('Body', namespace: soapEnvelopeNs)!;
+
+/// The action element of a SOAP request [envelope].
+XmlElement actionOf(String envelope) => bodyOf(envelope).childElements.single;
+
+/// The name and value of every argument of a SOAP request [envelope], in the
+/// order sent.
+List<(String, String)> argumentsOf(String envelope) => [
+  for (final argument in actionOf(envelope).childElements)
+    (argument.name.local, argument.innerText),
+];
 
 /// A vendor element in its own namespace, an unknown one in the UPnP
 /// namespace, and vendor elements named like every list item: UDA 1.1 §2.3

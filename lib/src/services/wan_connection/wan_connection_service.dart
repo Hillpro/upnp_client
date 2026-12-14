@@ -318,7 +318,7 @@ abstract class WanConnectionService extends Service {
     final refusals = firstRefusal == null
         ? ''
         : ' Some indices were refused with $_actionNotAuthorized.';
-    final remedy = indexCount < limit ? 'Walk' : 'Raise limit or walk';
+    final remedy = limit > maxUi2 ? 'Walk' : 'Raise limit or walk';
     throw Exception(
       'ERROR: Port mapping table did not end within $indexCount entries; the '
       'gateway never returned ${WanConnectionError.specifiedArrayIndexInvalid} '

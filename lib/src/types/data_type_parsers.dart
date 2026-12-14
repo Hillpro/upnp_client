@@ -1,3 +1,21 @@
+import 'package:collection/collection.dart';
+
+/// Whether [received] is the [standard] value, in any ASCII casing and
+/// without surrounding whitespace.
+///
+/// UDA 1.1 makes values not case sensitive, in a description (§2.5) as in a
+/// control message (§3.2.2), and pretty-printed documents pad them.
+bool isUpnpValue(String? received, String standard) =>
+    received != null && equalsIgnoreAsciiCase(received.trim(), standard);
+
+/// The member of [values] whose [valueOf] is [text], as [isUpnpValue] matches
+/// it, or null when [text] is absent or names no member.
+T? parseUpnpEnum<T>(
+  String? text,
+  Iterable<T> values,
+  String Function(T) valueOf,
+) => values.firstWhereOrNull((value) => isUpnpValue(text, valueOf(value)));
+
 /// Parses a UPnP boolean string per UDA 1.1 §2.5.
 ///
 /// '1' is the canonical value; 'true' and 'yes' are deprecated UDA 1.0 values

@@ -1,4 +1,3 @@
-import 'package:collection/collection.dart';
 import 'package:upnp_client/src/service.dart';
 import 'package:upnp_client/src/types/data_type_parsers.dart';
 import 'package:upnp_client/src/utils/csv.dart';
@@ -16,14 +15,8 @@ const _endOfMedia = 'END_OF_MEDIA';
 /// report for a counter it does not support.
 const _counterNotImplemented = maxI4;
 
-/// Whether [received] is the [standard] value in any casing: UDA 1.1 §3.2.2
-/// makes XML values not case sensitive. Surrounding whitespace, which
-/// pretty-printed responses carry, is ignored.
-bool _isValue(String? received, String standard) =>
-    received != null && equalsIgnoreAsciiCase(received.trim(), standard);
-
 String? _implementedOrNull(String? value) =>
-    _isValue(value, _notImplemented) ? null : value;
+    isUpnpValue(value, _notImplemented) ? null : value;
 
 int? _countOrNull(int? count) => count == _counterNotImplemented ? null : count;
 
@@ -298,11 +291,15 @@ class TransportInfo {
     required this.currentSpeed,
   }) : rawTransportState = currentTransportState,
        rawTransportStatus = currentTransportStatus,
-       currentTransportState = TransportState.values.firstWhereOrNull(
-         (state) => _isValue(currentTransportState, state.value),
+       currentTransportState = parseUpnpEnum(
+         currentTransportState,
+         TransportState.values,
+         (state) => state.value,
        ),
-       currentTransportStatus = TransportStatus.values.firstWhereOrNull(
-         (status) => _isValue(currentTransportStatus, status.value),
+       currentTransportStatus = parseUpnpEnum(
+         currentTransportStatus,
+         TransportStatus.values,
+         (status) => status.value,
        );
 
   @override
@@ -376,7 +373,7 @@ class PositionInfo {
       isEndOfMedia ? null : _implementedOrNull(absTime);
 
   /// Whether [absTime] is `END_OF_MEDIA`.
-  bool get isEndOfMedia => _isValue(absTime, _endOfMedia);
+  bool get isEndOfMedia => isUpnpValue(absTime, _endOfMedia);
 
   /// [relCount] with the `i4` maximum read as null, although no version
   /// bounds a real relative count below it.
@@ -449,9 +446,7 @@ class TransportSettings {
 
   TransportSettings({required String? playMode, required this.recQualityMode})
     : rawPlayMode = playMode,
-      playMode = PlayMode.values.firstWhereOrNull(
-        (mode) => _isValue(playMode, mode.value),
-      );
+      playMode = parseUpnpEnum(playMode, PlayMode.values, (mode) => mode.value);
 
   @override
   String toString() {

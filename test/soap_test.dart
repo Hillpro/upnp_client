@@ -1,10 +1,3 @@
-// Blanket suppression, tests only: this file reads XML through xml's
-// deprecated `namespace` argument (see pubspec.yaml). Safe to widen here
-// because it cannot hide this package's own deprecations, which report under
-// the separate `deprecated_member_use_from_same_package` name. lib/ keeps
-// line-level ignores, where an unrelated deprecation must still surface.
-// ignore_for_file: deprecated_member_use
-
 import 'dart:convert';
 import 'dart:io';
 
@@ -14,7 +7,6 @@ import 'package:xml/xml.dart';
 
 import 'fixtures.dart';
 
-const _soapNs = 'http://schemas.xmlsoap.org/soap/envelope/';
 const _rcsNs = 'urn:schemas-upnp-org:service:RenderingControl:1';
 const _avtNs = 'urn:schemas-upnp-org:service:AVTransport:1';
 // The fixture declares ConnectionManager at :2 on purpose, to exercise
@@ -83,13 +75,6 @@ void main() {
     };
   }
 
-  String soapResponse(String inner) =>
-      '''
-<?xml version="1.0"?>
-<s:Envelope xmlns:s="$_soapNs" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">
-  <s:Body>$inner</s:Body>
-</s:Envelope>''';
-
   /// Answers every action with its empty response element, in the namespace
   /// the request's SOAPACTION named.
   void replyEmptyResponse() {
@@ -105,13 +90,9 @@ void main() {
     };
   }
 
-  XmlElement sentAction() => XmlDocument.parse(
-    seen.single.body,
-  ).rootElement.getElement('Body', namespace: _soapNs)!.childElements.single;
+  XmlElement sentAction() => actionOf(seen.single.body);
 
-  List<(String, String)> sentArguments() => sentAction().childElements
-      .map((e) => (e.name.local, e.innerText))
-      .toList();
+  List<(String, String)> sentArguments() => argumentsOf(seen.single.body);
 
   group('request construction', () {
     setUp(

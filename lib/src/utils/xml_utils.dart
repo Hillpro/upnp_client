@@ -1,4 +1,4 @@
-import 'package:collection/collection.dart';
+import 'package:upnp_client/src/types/data_type_parsers.dart';
 import 'package:xml/xml.dart';
 
 extension XmlElementUtils on XmlElement {
@@ -20,18 +20,18 @@ extension XmlElementUtils on XmlElement {
   /// Matching the local name accepts a description written with a prefix
   /// (UDA 1.1 §2.2), and matching the namespace keeps a vendor element of the
   /// same name in another namespace out (§2.3 and §2.5 have control points
-  /// ignore it). A UDA 1.0 description with no namespace still matches.
+  /// ignore it). A UDA 1.0 description with no namespace still matches, but
+  /// a child whose prefix nothing declares does not: it has no namespace
+  /// either, and is a vendor's whose `xmlns` went missing.
   /// For descriptions and SCPDs; SOAP bodies use [getElementAnyNs].
-  Iterable<XmlElement> upnpElements(String localName) {
-    final namespace = name.namespaceUri;
-    return childElements.where((child) {
-      final childNamespace = child.name.namespaceUri;
-      return child.name.local == localName &&
-          (childNamespace == null ||
-              childNamespace == namespace ||
-              _descriptionNamespaces.contains(childNamespace));
-    });
-  }
+  Iterable<XmlElement> upnpElements(String localName) =>
+      childElements.where((child) {
+        if (child.name.local != localName) return false;
+        final namespace = child.name.namespaceUri;
+        if (namespace == null) return child.name.prefix == null;
+        return _descriptionNamespaces.contains(namespace) ||
+            namespace == name.namespaceUri;
+      });
 
   static const _descriptionNamespaces = {
     'urn:schemas-upnp-org:device-1-0',
@@ -49,21 +49,14 @@ extension XmlElementUtils on XmlElement {
   /// `xsd:anyURI` elements, whose schema type collapses it.
   String? upnpUri(String localName) => upnpText(localName)?.trim();
 
-  /// The member of [values] whose [valueOf] is the text of [upnpElement],
-  /// matched in any ASCII casing and without surrounding whitespace, since
-  /// UDA 1.1 §2.5 makes values case insensitive. Null when the element is
-  /// absent or names no member.
+  /// The member of [values] whose [valueOf] is the text of [upnpElement], as
+  /// [parseUpnpEnum] matches it. Null when the element is absent or names no
+  /// member.
   T? upnpEnum<T>(
     String localName,
     Iterable<T> values,
     String Function(T) valueOf,
-  ) {
-    final text = upnpText(localName)?.trim();
-    if (text == null) return null;
-    return values.firstWhereOrNull(
-      (value) => equalsIgnoreAsciiCase(valueOf(value), text),
-    );
-  }
+  ) => parseUpnpEnum(upnpText(localName), values, valueOf);
 
   /// Builds a [T] from each `<itemName>` child of the `<listName>` child.
   ///
