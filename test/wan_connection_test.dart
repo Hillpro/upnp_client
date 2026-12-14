@@ -897,6 +897,21 @@ void main() {
       expect(info.possibleConnectionTypes, contains(info.connectionType));
     });
 
+    test('keeps an escaped comma inside a vendor type', () async {
+      // IP:2 §1.3.2.1 types the list as CSV, with comma and backslash escaped.
+      reply(
+        200,
+        typeInfoResponse(
+          arguments:
+              '<NewConnectionType>IP_Routed</NewConnectionType>'
+              r'<NewPossibleConnectionTypes>IP_Routed,X_Vendor\,Bridged'
+              '</NewPossibleConnectionTypes>',
+        ),
+      );
+      final info = await connection().getConnectionTypeInfo();
+      expect(info.possibleConnectionTypes, ['IP_Routed', 'X_Vendor,Bridged']);
+    });
+
     test(
       'passes a PPP connection type through as the gateway spelled it',
       () async {

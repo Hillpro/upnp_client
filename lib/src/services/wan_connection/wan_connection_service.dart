@@ -12,6 +12,7 @@ import 'package:upnp_client/src/upnp_exception.dart';
 import 'package:upnp_client/src/types/data_type_parsers.dart';
 import 'package:upnp_client/src/types/type_urn.dart';
 import 'package:upnp_client/src/types/upnp_service_type.dart';
+import 'package:upnp_client/src/utils/csv.dart';
 
 /// UDA 1.0 §3.2.2 "Action not authorized". WANIPConnection:2 lists it for
 /// every action; UDA 1.1 keeps 606 to 612 reserved for security.
@@ -68,22 +69,18 @@ abstract class WanConnectionService extends Service {
   /// The connection type in effect and the types the gateway could take
   /// (§2.4.2).
   ///
-  /// The possible types are split on every comma and trimmed, and empty items
-  /// are dropped: §2.2.2 defines a comma-separated string with no whitespace
-  /// rule, and no type either version 1 service lists carries any.
-  /// WANIPConnection:2 types the list as CSV (IP:2 §1.3.2.1), where a
-  /// backslash escapes a comma and white space is part of a value. That
-  /// escaping is not honoured, so only a vendor-defined type containing a
-  /// comma or edge white space reads differently.
+  /// The possible types are split on unescaped commas, `\,` being a comma
+  /// and `\\` a backslash (IP:2 §1.3.2.1 types the list as CSV), then
+  /// trimmed, and empty items are dropped: §1.3.2.1 makes white space part of
+  /// a value, but version 1 has no such rule (§2.2.2) and no standard type
+  /// carries any.
   Future<ConnectionTypeInfo> getConnectionTypeInfo() async {
     final args = await invokeAction('GetConnectionTypeInfo', {});
     return ConnectionTypeInfo(
       connectionType: args['NewConnectionType'],
-      possibleConnectionTypes: (args['NewPossibleConnectionTypes'] ?? '')
-          .split(',')
-          .map((type) => type.trim())
-          .where((type) => type.isNotEmpty)
-          .toList(),
+      possibleConnectionTypes: splitUpnpCsv(
+        args['NewPossibleConnectionTypes'] ?? '',
+      ).map((type) => type.trim()).where((type) => type.isNotEmpty).toList(),
     );
   }
 

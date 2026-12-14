@@ -9,6 +9,7 @@ All notable changes to this project will be documented in this file.
 - **FIX**: Out-of-range ports, table index and lease throw `RangeError` before sending, where they went to the gateway (WANIPConnection:1 §2.2)
 - **FIX**: `listPortMappings()` skips an entry the gateway refuses with 606, where one hidden entry failed the whole call (WANIPConnection:2 §2.5.14.3)
 - **FIX**: `getProtocolInfo()` and `getCurrentTransportActions()` keep an escaped comma inside its entry (ContentDirectory:1 §2.3.1, AVTransport:3 §4.1.2)
+- **FIX**: `getConnectionTypeInfo()` keeps an escaped comma inside a type, not split on it (WANIPConnection:2 §1.3.2.1)
 - **FIX**: `TransportInfo` and `TransportSettings` read a state, status or play mode in any casing, where another casing read as null (UDA 1.1 §3.2.2)
 - **FEAT**: `OrNull` getters on `PositionInfo` and `MediaInfo` read an unsupported time, duration or counter as null (AVTransport:1 §2.2.14 to §2.2.25)
 - **FEAT**: `PositionInfo.isEndOfMedia`, true where `AbsTime` is `END_OF_MEDIA` (AVTransport:1 §2.2.23)
