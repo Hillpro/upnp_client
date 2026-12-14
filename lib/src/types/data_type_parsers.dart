@@ -21,10 +21,11 @@ bool? tryParseUpnpBool(String? value) => switch (value?.toLowerCase()) {
   _ => null,
 };
 
-/// The largest `ui2` and `ui4`, unsigned two- and four-byte integers
-/// (UDA 1.1 §2.5).
+/// The largest `ui2` and `ui4`, unsigned two- and four-byte integers, and the
+/// largest `i4`, a signed four-byte one (UDA 1.1 §2.5).
 const maxUi2 = 0xFFFF;
 const maxUi4 = 0xFFFFFFFF;
+const maxI4 = 0x7FFFFFFF;
 
 /// Parses a `ui2`, which UDA 1.1 §2.5 defines as an unsigned two-byte integer.
 ///

@@ -90,6 +90,29 @@ void main() {
   <s:Body>$inner</s:Body>
 </s:Envelope>''';
 
+  /// Answers every action with its empty response element, in the namespace
+  /// the request's SOAPACTION named.
+  void replyEmptyResponse() {
+    respond = (r) {
+      final [namespace, action] = seen.last.soapAction!
+          .replaceAll('"', '')
+          .split('#');
+      r.response.headers.contentType = ContentType.parse('text/xml');
+      r.response.write(
+        soapResponse('<u:${action}Response xmlns:u="$namespace"/>'),
+      );
+      r.response.close();
+    };
+  }
+
+  XmlElement sentAction() => XmlDocument.parse(
+    seen.single.body,
+  ).rootElement.getElement('Body', namespace: _soapNs)!.childElements.single;
+
+  List<(String, String)> sentArguments() => sentAction().childElements
+      .map((e) => (e.name.local, e.innerText))
+      .toList();
+
   group('request construction', () {
     setUp(
       () => reply(
@@ -107,18 +130,12 @@ void main() {
         metadata: '<didl/>',
       );
 
-      final action = XmlDocument.parse(seen.single.body).rootElement
-          .getElement('Body', namespace: _soapNs)!
-          .childElements
-          .single;
-      expect(action.name.local, 'SetAVTransportURI');
-      expect(action.childElements.map((e) => e.name.local).toList(), [
-        'InstanceID',
-        'CurrentURI',
-        'CurrentURIMetaData',
+      expect(sentAction().name.local, 'SetAVTransportURI');
+      expect(sentArguments(), [
+        ('InstanceID', '0'),
+        ('CurrentURI', 'http://host/a.mp3'),
+        ('CurrentURIMetaData', '<didl/>'),
       ]);
-      expect(action.getElement('CurrentURI')!.innerText, 'http://host/a.mp3');
-      expect(action.getElement('CurrentURIMetaData')!.innerText, '<didl/>');
     });
 
     test(
@@ -264,6 +281,16 @@ void main() {
         ]);
       });
 
+      // AVTransport:3 types the list as CSV (§4.1.2), where "\," is a comma
+      // inside a name.
+      test('keeps an escaped comma inside its name', () async {
+        expect(await actionsFrom(r'Play,X_Vendor\,WithComma,Stop'), [
+          'Play',
+          'X_Vendor,WithComma',
+          'Stop',
+        ]);
+      });
+
       test(
         'returns an empty list when the device reports no actions',
         () async {
@@ -374,6 +401,29 @@ void main() {
         'http-get:*:video/mp4:DLNA.ORG_OP=01:01',
       ]);
       expect(info.source, isEmpty);
+    });
+
+    // ContentDirectory:1 §2.3.1, which ConnectionManager:1 defers to for CSV:
+    // an escaped comma belongs to the entry, and splitting on it used to drop
+    // or truncate the format.
+    test('keeps escaped commas inside a protocolInfo entry', () async {
+      reply(
+        200,
+        soapResponse(
+          '<u:GetProtocolInfoResponse xmlns:u="$_cmNs">'
+          '<Source></Source>'
+          r'<Sink>http-get:*:video/mp4;codecs="avc1.42E01E\,mp4a.40.2":*,'
+          r'http-get:*:audio/mpeg:DLNA.ORG_PN=MP3\,X_EXTRA,'
+          r'http-get:*:audio/wav:path=C:\\media</Sink>'
+          '</u:GetProtocolInfoResponse>',
+        ),
+      );
+      final info = await device.connectionManager!.getProtocolInfo();
+      expect(info.sink.map((p) => p.toString()).toList(), [
+        'http-get:*:video/mp4;codecs="avc1.42E01E,mp4a.40.2":*',
+        'http-get:*:audio/mpeg:DLNA.ORG_PN=MP3,X_EXTRA',
+        r'http-get:*:audio/wav:path=C:\media',
+      ]);
     });
 
     test('reports a non-XML error page without an XML parse error', () async {
@@ -512,6 +562,314 @@ void main() {
           );
         }
       });
+    });
+  });
+
+  // Every wrapper is hand-written, so each request is pinned against the
+  // argument lists of the AVTransport:1 and RenderingControl:1 §3 service
+  // descriptions, copied here as literals rather than read from the code.
+  // UDA 1.1 §3.2.1 makes their order normative. instanceId 3 and channel LF
+  // differ from the defaults, so an ignored parameter cannot pass.
+  group('wrapper requests', () {
+    setUp(replyEmptyResponse);
+
+    final requests =
+        <
+          (
+            String,
+            String,
+            Future<void> Function(MediaRenderer),
+            List<(String, String)>,
+          )
+        >[
+          (
+            _avtNs,
+            'SetAVTransportURI',
+            (d) => d.avTransport!.setAVTransportURI(
+              'http://h/a.mp3',
+              metadata: '<a/>',
+              instanceId: 3,
+            ),
+            [
+              ('InstanceID', '3'),
+              ('CurrentURI', 'http://h/a.mp3'),
+              ('CurrentURIMetaData', '<a/>'),
+            ],
+          ),
+          (
+            _avtNs,
+            'SetNextAVTransportURI',
+            (d) => d.avTransport!.setNextAVTransportURI(
+              'http://h/b.mp3',
+              metadata: '<b/>',
+              instanceId: 3,
+            ),
+            [
+              ('InstanceID', '3'),
+              ('NextURI', 'http://h/b.mp3'),
+              ('NextURIMetaData', '<b/>'),
+            ],
+          ),
+          (
+            _avtNs,
+            'GetMediaInfo',
+            (d) => d.avTransport!.getMediaInfo(instanceId: 3),
+            [('InstanceID', '3')],
+          ),
+          (
+            _avtNs,
+            'GetTransportInfo',
+            (d) => d.avTransport!.getTransportInfo(instanceId: 3),
+            [('InstanceID', '3')],
+          ),
+          (
+            _avtNs,
+            'GetPositionInfo',
+            (d) => d.avTransport!.getPositionInfo(instanceId: 3),
+            [('InstanceID', '3')],
+          ),
+          (
+            _avtNs,
+            'GetDeviceCapabilities',
+            (d) => d.avTransport!.getDeviceCapabilities(instanceId: 3),
+            [('InstanceID', '3')],
+          ),
+          (
+            _avtNs,
+            'GetTransportSettings',
+            (d) => d.avTransport!.getTransportSettings(instanceId: 3),
+            [('InstanceID', '3')],
+          ),
+          (
+            _avtNs,
+            'GetCurrentTransportActions',
+            (d) => d.avTransport!.getCurrentTransportActions(instanceId: 3),
+            [('InstanceID', '3')],
+          ),
+          (
+            _avtNs,
+            'Stop',
+            (d) => d.avTransport!.stop(instanceId: 3),
+            [('InstanceID', '3')],
+          ),
+          (
+            _avtNs,
+            'Play',
+            (d) => d.avTransport!.play(instanceId: 3, speed: '2'),
+            [('InstanceID', '3'), ('Speed', '2')],
+          ),
+          (
+            _avtNs,
+            'Play',
+            (d) => d.avTransport!.play(),
+            [('InstanceID', '0'), ('Speed', '1')],
+          ),
+          (
+            _avtNs,
+            'Pause',
+            (d) => d.avTransport!.pause(instanceId: 3),
+            [('InstanceID', '3')],
+          ),
+          (
+            _avtNs,
+            'Record',
+            (d) => d.avTransport!.record(instanceId: 3),
+            [('InstanceID', '3')],
+          ),
+          (
+            _avtNs,
+            'Seek',
+            (d) => d.avTransport!.seek(SeekMode.tapeIndex, '12', instanceId: 3),
+            [('InstanceID', '3'), ('Unit', 'TAPE-INDEX'), ('Target', '12')],
+          ),
+          (
+            _avtNs,
+            'Next',
+            (d) => d.avTransport!.next(instanceId: 3),
+            [('InstanceID', '3')],
+          ),
+          (
+            _avtNs,
+            'Previous',
+            (d) => d.avTransport!.previous(instanceId: 3),
+            [('InstanceID', '3')],
+          ),
+          (
+            _avtNs,
+            'SetPlayMode',
+            (d) => d.avTransport!.setPlayMode(PlayMode.direct1, instanceId: 3),
+            [('InstanceID', '3'), ('NewPlayMode', 'DIRECT_1')],
+          ),
+          (
+            _rcsNs,
+            'GetVolume',
+            (d) => d.renderingControl!.getVolumeOrNull(
+              instanceId: 3,
+              channel: 'LF',
+            ),
+            [('InstanceID', '3'), ('Channel', 'LF')],
+          ),
+          (
+            _rcsNs,
+            'GetVolume',
+            (d) => d.renderingControl!.getVolumeOrNull(),
+            [('InstanceID', '0'), ('Channel', 'Master')],
+          ),
+          (
+            _rcsNs,
+            'SetVolume',
+            (d) => d.renderingControl!.setVolume(
+              instanceId: 3,
+              channel: 'LF',
+              volume: 42,
+            ),
+            [('InstanceID', '3'), ('Channel', 'LF'), ('DesiredVolume', '42')],
+          ),
+          (
+            _rcsNs,
+            'GetMute',
+            (d) =>
+                d.renderingControl!.getMuteOrNull(instanceId: 3, channel: 'LF'),
+            [('InstanceID', '3'), ('Channel', 'LF')],
+          ),
+          (
+            _rcsNs,
+            'SetMute',
+            (d) => d.renderingControl!.setMute(
+              instanceId: 3,
+              channel: 'LF',
+              mute: true,
+            ),
+            [('InstanceID', '3'), ('Channel', 'LF'), ('DesiredMute', '1')],
+          ),
+          (
+            _rcsNs,
+            'SetMute',
+            (d) => d.renderingControl!.setMute(mute: false),
+            [('InstanceID', '0'), ('Channel', 'Master'), ('DesiredMute', '0')],
+          ),
+        ];
+
+    for (final (namespace, action, call, arguments) in requests) {
+      test('$action sends ${arguments.map((a) => a.$2).join(', ')}', () async {
+        await call(device);
+        expect(seen.single.soapAction, '"$namespace#$action"');
+        expect(sentAction().name.local, action);
+        expect(sentArguments(), arguments);
+      });
+    }
+
+    test('SOAPACTION carries the version the service advertises', () async {
+      // The fixture declares ConnectionManager at :2.
+      await device.connectionManager!.getProtocolInfo();
+      expect(seen.single.soapAction, '"$_cmNs#GetProtocolInfo"');
+      expect(sentArguments(), isEmpty);
+    });
+  });
+
+  // Each out argument gets a value no other one has, so a wrapper reading the
+  // wrong name cannot pass.
+  group('wrapper responses', () {
+    void replyWith(String action, Map<String, String> arguments) => reply(
+      200,
+      soapResponse(
+        '<u:${action}Response xmlns:u="$_avtNs">'
+        '${arguments.entries.map((a) => '<${a.key}>${a.value}</${a.key}>').join()}'
+        '</u:${action}Response>',
+      ),
+    );
+
+    test('getMediaInfo reads every out argument', () async {
+      replyWith('GetMediaInfo', {
+        'NrTracks': '2',
+        'MediaDuration': '0:04:00',
+        'CurrentURI': 'http://h/a.mp3',
+        'CurrentURIMetaData': 'current-meta',
+        'NextURI': 'http://h/b.mp3',
+        'NextURIMetaData': 'next-meta',
+        'PlayMedium': 'NETWORK',
+        'RecordMedium': 'HDD',
+        'WriteStatus': 'WRITABLE',
+      });
+      final info = await device.avTransport!.getMediaInfo();
+      expect(info.nrTracks, '2');
+      expect(info.mediaDuration, '0:04:00');
+      expect(info.mediaDurationOrNull, '0:04:00');
+      expect(info.currentURI, 'http://h/a.mp3');
+      expect(info.currentURIMetaData, 'current-meta');
+      expect(info.nextURI, 'http://h/b.mp3');
+      expect(info.nextURIMetaData, 'next-meta');
+      expect(info.playMedium, 'NETWORK');
+      expect(info.recordMedium, 'HDD');
+      expect(info.writeStatus, 'WRITABLE');
+    });
+
+    test('getTransportInfo reads every out argument', () async {
+      replyWith('GetTransportInfo', {
+        'CurrentTransportState': 'PAUSED_PLAYBACK',
+        'CurrentTransportStatus': 'ERROR_OCCURRED',
+        'CurrentSpeed': '1/2',
+      });
+      final info = await device.avTransport!.getTransportInfo();
+      expect(info.currentTransportState, TransportState.pausedPlayback);
+      expect(info.currentTransportStatus, TransportStatus.errorOccurred);
+      expect(info.currentSpeed, '1/2');
+      expect(info.rawTransportState, 'PAUSED_PLAYBACK');
+      expect(info.rawTransportStatus, 'ERROR_OCCURRED');
+    });
+
+    test('getPositionInfo reads every out argument', () async {
+      replyWith('GetPositionInfo', {
+        'Track': '4',
+        'TrackDuration': '0:03:30',
+        'TrackMetaData': 'track-meta',
+        'TrackURI': 'http://h/t.mp3',
+        'RelTime': '0:00:05',
+        'AbsTime': '0:01:05',
+        'RelCount': '5',
+        'AbsCount': '65',
+      });
+      final position = await device.avTransport!.getPositionInfo();
+      expect(position.track, 4);
+      expect(position.trackDuration, '0:03:30');
+      expect(position.trackMetaData, 'track-meta');
+      expect(position.trackURI, 'http://h/t.mp3');
+      expect(position.relTime, '0:00:05');
+      expect(position.absTime, '0:01:05');
+      expect(position.relCount, 5);
+      expect(position.absCount, 65);
+      expect(position.isEndOfMedia, isFalse);
+    });
+
+    test('getDeviceCapabilities reads every out argument', () async {
+      replyWith('GetDeviceCapabilities', {
+        'PlayMedia': 'NETWORK,HDD',
+        'RecMedia': 'HDD',
+        'RecQualityModes': '0:BASIC,1:MEDIUM',
+      });
+      final capabilities = await device.avTransport!.getDeviceCapabilities();
+      expect(capabilities.playMedia, 'NETWORK,HDD');
+      expect(capabilities.recMedia, 'HDD');
+      expect(capabilities.recQualityModes, '0:BASIC,1:MEDIUM');
+    });
+
+    test('getTransportSettings reads every out argument', () async {
+      replyWith('GetTransportSettings', {
+        'PlayMode': 'DIRECT_1',
+        'RecQualityMode': '1:MEDIUM',
+      });
+      final settings = await device.avTransport!.getTransportSettings();
+      expect(settings.playMode, PlayMode.direct1);
+      expect(settings.rawPlayMode, 'DIRECT_1');
+      expect(settings.recQualityMode, '1:MEDIUM');
+    });
+
+    test('a missing out argument reads as null, not a default', () async {
+      replyWith('GetTransportInfo', {});
+      final info = await device.avTransport!.getTransportInfo();
+      expect(info.currentTransportState, isNull);
+      expect(info.rawTransportState, isNull);
+      expect(info.currentSpeed, isNull);
     });
   });
 

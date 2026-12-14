@@ -72,7 +72,12 @@ Future<void> main(List<String> args) async {
 
   await Future<void>.delayed(const Duration(seconds: 5));
   final position = await transport.getPositionInfo();
-  print('Position: ${position.relTime} of ${position.trackDuration}');
+  // A renderer without time information reports NOT_IMPLEMENTED; the OrNull
+  // getters read that as null rather than as a position.
+  print(
+    'Position: ${position.relTimeOrNull ?? 'unknown'}'
+    ' of ${position.trackDurationOrNull ?? 'unknown'}',
+  );
 
   await transport.stop();
   print('Stopped.');

@@ -118,7 +118,8 @@ await renderer.avTransport!.setAVTransportURI(track.uri, metadata: track.toXml()
 await renderer.avTransport!.play();
 
 await renderer.renderingControl!.setVolume(volume: 30);
-print(await renderer.avTransport!.getPositionInfo().then((p) => p.relTime));
+// Null when the renderer reports NOT_IMPLEMENTED instead of a position.
+print(await renderer.avTransport!.getPositionInfo().then((p) => p.relTimeOrNull));
 ```
 
 - **The URL must be reachable by the renderer**, not by you — a `localhost`

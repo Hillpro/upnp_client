@@ -8,9 +8,15 @@ All notable changes to this project will be documented in this file.
 - **FIX**: `addPortMapping()` rounds a lease up to whole seconds, where 900 ms was sent as 0, a permanent mapping on version 1 (WANIPConnection:1 §2.2.14)
 - **FIX**: Out-of-range ports, table index and lease throw `RangeError` before sending, where they went to the gateway (WANIPConnection:1 §2.2)
 - **FIX**: `listPortMappings()` skips an entry the gateway refuses with 606, where one hidden entry failed the whole call (WANIPConnection:2 §2.5.14.3)
+- **FIX**: `getProtocolInfo()` and `getCurrentTransportActions()` keep an escaped comma inside its entry, where they split on it and dropped or cut the entry (ContentDirectory:1 §2.3.1, AVTransport:3 §4.1.2)
+- **FIX**: `TransportInfo` and `TransportSettings` read a state, status or play mode in any casing, where another casing read as null (UDA 1.1 §3.2.2)
+- **FEAT**: `PositionInfo` and `MediaInfo` gain `OrNull` getters for times, durations and counters, null where the renderer reports them unsupported (AVTransport:1 §2.2.14 to §2.2.25)
+- **FEAT**: `PositionInfo.isEndOfMedia`, true where `AbsTime` is `END_OF_MEDIA` (AVTransport:1 §2.2.23)
+- **FEAT**: `TransportInfo.rawTransportState`, `rawTransportStatus` and `TransportSettings.rawPlayMode` keep a vendor-defined value the enums read as null (AVTransport:3 §5.2.2)
 - **INFO**: `deletePortMapping()` documents that a mapping already gone throws 714; only `getSpecificPortMappingEntry()` reads 714 as null
 - **INFO**: The WAN connection docs fix the status values, error code owners and spec citations, and note that a table changing mid-walk can skip an entry
 - **INFO**: `port_forward_example.dart` and `example.md` delete the mapping even when a step after the add throws
+- **INFO**: `media_cast_example.dart` and `example.md` print the position through `relTimeOrNull`, not `NOT_IMPLEMENTED` as if it were one
 
 
 ## 1.8.1
